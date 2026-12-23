@@ -1,4 +1,4 @@
-// Runs the score server on this computer, for trying things out: node server/local.mjs [address] [database file]
+// Runs the score server on this computer for testing: node server/local.mjs [address] [database file]
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';

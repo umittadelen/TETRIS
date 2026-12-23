@@ -1,8 +1,8 @@
-// The rules of the game, with no drawing and no sound. The page plays with this file and
-// the score server replays finished games with the same file, so both always agree.
+// The rules of the game. The page plays with this file, and the score server uses it to
+// replay finished games, so there is no drawing or sound in here.
 //
-// Everything here must give the same result on every device: whole numbers only, no clock,
-// no Math.random. Raise RULES when a change here alters how a game plays out.
+// A replay has to come out the same on every device, so use whole numbers and don't use the
+// clock or Math.random. Raise RULES after any change that makes games play out differently.
 globalThis.TetrisRules = (() => {
     const RULES = 1;
     const COLS = 10;
@@ -41,7 +41,7 @@ globalThis.TetrisRules = (() => {
          [0, 0, 0]],
     ];
 
-    // SRS kick tables — states: 0=spawn, 1=CW(R), 2=180, 3=CCW(L)
+    // SRS kick tables: states: 0=spawn, 1=CW(R), 2=180, 3=CCW(L)
     // dx=right positive, dy=down positive (canvas coords, wiki +y=up is negated)
     const KICKS_JLSTZ = {
         '0>1': [[ 0,0],[-1, 0],[-1,-1],[0, 2],[-1, 2]],  // 0->R
@@ -94,7 +94,7 @@ globalThis.TetrisRules = (() => {
     }
 
     class Game {
-        // on: what the page wants to hear about ({ move, land, clear, ... })
+        // on: functions to call when something happens ({ move, land, clear, ... })
         constructor({ rows, seed, on = {} }) {
             this.rows = rows;
             this.seed = seed;
@@ -125,7 +125,7 @@ globalThis.TetrisRules = (() => {
 
         tell(what, ...args) { if (this.on[what]) this.on[what](...args); }
 
-        // Everything a player can do goes through here, so the log is complete
+        // All moves by the player have to go through here to end up in the log
         act(code) {
             if (this.over) return false;
             this.log.push(this.time - this.logTime, code);
@@ -156,8 +156,8 @@ globalThis.TetrisRules = (() => {
             if (atOnce) this.softTimer = SOFT_MAX;
         }
 
-        // Let time pass. Jumps from one event to the next, so the result is the same
-        // however the time is cut up into frames.
+        // Let time pass, jumping from one event to the next. One big step gives the same
+        // result as many small ones, so the frame rate doesn't matter.
         advance(ms) {
             while (ms > 0 && !this.over) {
                 if (this.clearing) {
@@ -255,7 +255,7 @@ globalThis.TetrisRules = (() => {
         rotate(ccw) {
             if (this.clearing) { this.queuedRotation = ccw ? -1 : 1; return; }
             const piece = this.piece;
-            if (piece.idx === 3) return; // O – no rotation
+            if (piece.idx === 3) return; // O: no rotation
             const to = (this.pieceRotation + (ccw ? 3 : 1)) % 4;
             const shape = rotated(piece.shape, ccw);
             const kicks = (piece.idx === 0 ? KICKS_I : KICKS_JLSTZ)[`${this.pieceRotation}>${to}`];
@@ -441,7 +441,7 @@ globalThis.TetrisRules = (() => {
             if (game.time > MAX_TIME) throw new Error('too long');
             game.apply(log[i + 1]);
         }
-        // Nothing more was pressed, so the pieces pile up until the game ends
+        // No more moves: the pieces pile up until the game ends
         if (!game.over) game.advance(MAX_TIME);
         if (!game.over) throw new Error('not finished');
         return game;

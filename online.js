@@ -1,7 +1,8 @@
 // World scores: talks to the score server (server/worker.js).
-// With no address here the game keeps scores on this device only.
-const SCORE_SERVER = '' ||
-    (/^(localhost|127\.|192\.168\.)/.test(location.hostname) ? location.origin : '');     // trying things out at home
+// Leave the address empty to keep scores on this device only.
+const SCORE_SERVER = /^(localhost|127\.|192\.168\.)/.test(location.hostname)
+    ? location.origin       // for testing at home
+    : 'https://tetris.umittadelen1277.workers.dev';
 
 const TICKET_FRESH = 6 * 3600 * 1000;   // ms, older ones are swapped before a game
 let worldScores = null;                 // null until the server has answered
@@ -18,7 +19,8 @@ async function askServer(path, body, timeout = 8000) {
     } finally { clearTimeout(timer); }
 }
 
-// Every counted game needs a ticket with its random seed. One is always fetched ahead.
+// A game only counts with a ticket from the server, which holds its random seed.
+// Fetched before it is needed so the game can start right away.
 function prepareTicket() {
     if (!SCORE_SERVER || ticketRequest || (nextTicket && Date.now() - nextTicket.at < TICKET_FRESH)) return ticketRequest;
     nextTicket = null;
@@ -41,7 +43,7 @@ async function loadWorldScores() {
     displayHighScores();
 }
 
-// Names belong to the device that used them first. This key proves it is the same device.
+// A name belongs to the device that used it first, and this key is how the server knows it
 function playerKey() {
     let key = localStorage.getItem('tetrisPlayerKey');
     if (!key) {
@@ -57,7 +59,7 @@ async function sendGame(entry) {
     return result;
 }
 
-// A game that could not be sent waits here and goes out on a later visit
+// A game that couldn't be sent, saved for the next visit
 const WAITING = 'tetrisWaiting';
 function keepForLater(entry) {
     try { localStorage.setItem(WAITING, JSON.stringify(entry)); } catch { /* storage full */ }

@@ -118,7 +118,7 @@ canvas {
     width: min-content;
 }
 
-/* NES-style corner notch — top-right cut */
+/* NES-style corner notch: top-right cut */
 .panel-box::after {
     content: '';
     position: absolute;
@@ -201,7 +201,7 @@ canvas {
     z-index: 10;
 }
 
-/* Big NES-style title — each letter is a separate colored block */
+/* Big NES-style title: each letter is a separate colored block */
 #overlay h1 {
     font-size: calc(var(--px-title) * 10);
     font-weight: 900;
@@ -471,7 +471,7 @@ canvas {
 }
 #manage-scores-link:hover { color: var(--text-mid); }
 
-/* A full list can be taller than the window: scroll, and never cut off the title */
+/* A full list can be taller than the window. Without "safe" the title gets cut off. */
 #overlay { justify-content: safe center; overflow-y: auto; }
 
 #score-status {

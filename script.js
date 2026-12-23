@@ -183,11 +183,9 @@ let ticket = null;     // makes this game count for the world scores, see online
 // High score (single best score for the "Best" display)
 let highScore = parseInt(localStorage.getItem('tetrisHigh') || '0');
 
-// High scores table data
 let highScores = [];
-const MAX_HIGH_SCORES = 6; // Limit the number of high scores in the table
+const MAX_HIGH_SCORES = 6;
 
-// Key state
 const keys = {};
 const keyHeld = { ArrowLeft: false, ArrowRight: false, ArrowDown: false, a: false, d: false, s: false };
 const keyPress = { ArrowLeft: 0, ArrowRight: 0, ArrowDown: 0, a: 0, d: 0, s: 0 };
@@ -437,7 +435,7 @@ function render() {
         ctx.globalAlpha = 1;
     }
 
-    // Lock flash — cells blink white 3 times
+    // Lock flash: cells blink white 3 times
     if (lockFlash) {
         const t = lockFlash.timer / lockFlash.total;
         const alpha = Math.max(0, Math.sin(t * Math.PI * 3)) * (1 - t) * 0.85;
@@ -451,7 +449,7 @@ function render() {
         }
     }
 
-    // Level-up flash — whole board pulses twice
+    // Level-up flash: whole board pulses twice
     if (levelUpFlash) {
         const t = levelUpFlash.timer / levelUpFlash.total;
         const p1 = Math.max(0, 1 - t / 0.2);
@@ -465,7 +463,7 @@ function render() {
         }
     }
 
-    // Line clear animation — flash bright then collapse rows
+    // Line clear animation: flash bright then collapse rows
     const clearing = game && game.clearing;
     if (clearing) {
         const t = 1 - game.clearLeft / CLEAR_TIME;
@@ -523,12 +521,11 @@ function render() {
         ctx.globalAlpha = 1;
     }
 
-    // Active piece
     for (let r = 0; r < piece.shape.length; r++)
         for (let c = 0; c < piece.shape[r].length; c++)
             if (piece.shape[r][c]) drawBlock(ctx, piece.x + c, piece.y + r, COLORS[piece.idx]);
 
-    // Piece enter flash — quick bright pop, eases out
+    // Piece enter flash: quick bright pop, eases out
     if (pieceEnterAnim > 0) {
         const t = pieceEnterAnim / 180;
         const flashAlpha = t * t * 0.75; // quadratic ease-out
@@ -541,7 +538,6 @@ function render() {
         ctx.globalAlpha = 1;
     }
 
-    // Floating messages
     drawMessages();
     ctx.restore();
 }
@@ -613,7 +609,7 @@ function gameLoop(ts) {
         }
     }
 
-    // Shake timer — regenerate offset each frame for jitter feel
+    // Shake timer: regenerate offset each frame for jitter feel
     if (shakeTimer > 0) {
         shakeTimer = Math.max(0, shakeTimer - dt);
         const decay = shakeTimer / 350;
@@ -635,7 +631,7 @@ function gameLoop(ts) {
     }
     if (pieceEnterAnim > 0) pieceEnterAnim = Math.max(0, pieceEnterAnim - dt);
 
-    // Update messages — scale pops in then settles to 1
+    // Update messages: scale pops in then settles to 1
     for (const m of messages) {
         const f = dt / 16.67; // same speed on 60 Hz and 120 Hz screens
         m.y += m.vy * f;
@@ -646,7 +642,7 @@ function gameLoop(ts) {
     }
     messages = messages.filter(m => m.life > 0);
 
-    // Live rank target — check if we just passed someone
+    // Live rank target: check if we just passed someone
     if (rankTarget && game.score > rankTarget.score) {
         spawnMessage(`YOU PASSED ${rankTarget.name}!`);
         playSound('./sounds/levelUp.mp3', 0.5);
@@ -675,7 +671,6 @@ function togglePause() {
         bgMusic.pause();
     } else {
         po.style.display = 'none';
-        // Reset confirm state
         document.getElementById('confirm-panel').style.display = 'none';
         document.getElementById('pause-main-btns').style.display = '';
         lastTime = null;
@@ -736,12 +731,12 @@ function loadHighScores() {
     if (rawScores) {
         try {
             highScores = JSON.parse(rawScores);
-            // Ensure scores are numbers and sort them
+            // Old saves can hold scores as text
             highScores = highScores
                 .map(s => ({ name: s.name, score: parseInt(s.score), date: s.date || null }))
                 .filter(s => !isNaN(s.score))
                 .sort((a, b) => b.score - a.score);
-            // Trim if there are too many (e.g. if MAX_HIGH_SCORES changed)
+            // In case MAX_HIGH_SCORES got smaller
             if (highScores.length > MAX_HIGH_SCORES) {
                 highScores = highScores.slice(0, MAX_HIGH_SCORES);
             }
@@ -750,9 +745,8 @@ function loadHighScores() {
             highScores = [];
         }
     }
-    // Update the single 'highScore' value from the top of the list
     highScore = highScores.length > 0 ? highScores[0].score : 0;
-    localStorage.setItem('tetrisHigh', highScore); // Keep original best score in sync if needed
+    localStorage.setItem('tetrisHigh', highScore);
 }
 
 function saveHighScores() {
@@ -766,7 +760,7 @@ function displayHighScores() {
     document.getElementById('highscores-title').textContent = worldScores ? 'WORLD SCORES' : 'HIGH SCORES';
     document.getElementById('manage-scores-link').textContent = worldScores ? 'my scores' : 'manage scores';
     const highscoresList = document.getElementById('highscores-list');
-    highscoresList.innerHTML = ''; // Clear previous entries
+    highscoresList.innerHTML = '';
     
     if (shownScores().length === 0) {
         const li = document.createElement('li');
@@ -845,11 +839,9 @@ function endGame() {
     bgMusic.pause();
     bgMusic.currentTime = 0;
 
-    // Check for new high score for the table
     const highscoresEntryDiv = document.getElementById('new-highscore-entry');
     const playerNameInput = document.getElementById('player-name-input');
     
-    // Get the previous best score before we process the current one
     const previousBest = highScores.length > 0 ? highScores[0].score : 0;
 
     let isNewHighScoreForTable = false;
@@ -864,7 +856,6 @@ function endGame() {
         highscoresEntryDiv.style.display = 'none';
     }
 
-    // --- UPDATED LOGIC HERE ---
     const finalScoreElement = document.getElementById('final-score');
     finalScoreElement.style.display = 'flex';
 
@@ -875,7 +866,6 @@ function endGame() {
         finalScoreElement.append(makeText('Score:'), makeNum(score), makeText('|'), makeText('New Best:', 'best'), makeNum(score));
     else
         finalScoreElement.append(makeText('Score:'), makeNum(score), makeText('|'), makeText('Best:'), makeNum(previousBest));
-    // --------------------------
 
     const overlayH1 = document.getElementById('overlay').querySelector('h1');
     overlayH1.classList.add('gameover');
@@ -888,7 +878,7 @@ function endGame() {
     document.getElementById('start-btn').textContent = 'PLAY AGAIN';
     document.getElementById('overlay').style.display = 'flex';
 
-    // GSAP game-over entrance
+    // Slide the game over screen in
     if (typeof gsap !== 'undefined') {
         const h1  = document.querySelector('#overlay h1');
         const fs  = document.getElementById('final-score');
@@ -993,7 +983,7 @@ async function addToWorldScores(name) {
     }
 }
 
-// Event listener for submitting player name with duplicate/case-insensitive check
+// Save the score under the typed name, one entry per player
 let submitting = false;
 document.getElementById('submit-name-btn').addEventListener('click', async () => {
     if (submitting) return;
@@ -1009,7 +999,6 @@ document.getElementById('submit-name-btn').addEventListener('click', async () =>
     }
     if (!playerName) playerName = 'Anonymous';
 
-    // 1. Check for case-insensitive duplicate
     const normalizedName = playerName.toLowerCase();
     const existingEntryIndex = highScores.findIndex(s => s.name.toLowerCase() === normalizedName);
     // Same player, whatever the capitals: keep the spelling already on the board
@@ -1017,27 +1006,22 @@ document.getElementById('submit-name-btn').addEventListener('click', async () =>
     if (typed) localStorage.setItem('tetrisPlayerName', playerName);
 
     if (existingEntryIndex !== -1) {
-        // Name exists: Only update if the new score is strictly higher
+        // Known player: keep the better score
         if (score > highScores[existingEntryIndex].score) {
             highScores[existingEntryIndex].score = score;
             highScores[existingEntryIndex].date = Date.now();
         } else {
-            // New score is lower or equal, don't do anything to the list
-            // Just move on to showing the table
             spawnMessage("Personal best not beaten");
         }
     } else {
-        // Name does not exist: Add as new entry
         highScores.push({ name: playerName, score: score, date: Date.now() });
     }
 
-    // 2. Sort and Trim
     highScores.sort((a, b) => b.score - a.score);
     if (highScores.length > MAX_HIGH_SCORES) {
         highScores = highScores.slice(0, MAX_HIGH_SCORES);
     }
 
-    // 3. Save and UI update
     saveHighScores();
     displayHighScores();
     if (game !== played) return;        // already playing the next one
@@ -1060,7 +1044,6 @@ document.addEventListener('keydown', e => {
     if (document.getElementById('new-highscore-entry').style.display === 'flex') document.getElementById('submit-name-btn').click();
 });
 
-// Initial setup on page load
 loadHighScores();
 displayHighScores();
 document.getElementById('highscores-display').style.display = 'block';
@@ -1070,7 +1053,7 @@ loadWorldScores();
 prepareTicket();
 sendWaiting();
 
-// GSAP entrance animation for the title overlay
+// Drop the title letters in
 (function animateOverlay() {
     if (typeof gsap === 'undefined') return;
     const letters = Array.from(document.querySelectorAll('#overlay h1 span'));
@@ -1224,7 +1207,7 @@ function endDrag(e) {
 document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', endDrag);
 
-// Update mobile stat bar alongside desktop UI — patched into updateUI directly
+// The same numbers in the phone's bar
 function updateMobileUI() {
     spinValue('m-score', game.score);
     spinValue('m-level', game.level + 1);

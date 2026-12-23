@@ -4,8 +4,8 @@
 //   POST /game     a ticket for one game: its random seed, signed and dated
 //   POST /scores   a finished game: { ticket, rules, rows, log, name, key }
 //
-// A score is never taken from the player. The server replays the logged moves with the same
-// rules as the page (rules.js) and works the score out itself.
+// Players send their moves, and the score comes from replaying them with the page's own
+// rules (rules.js). A score in the request is ignored.
 import '../rules.js';
 
 const { RULES, replay } = globalThis.TetrisRules;
@@ -110,7 +110,7 @@ async function saveGame(request, db) {
     if (game.time > age + CLOCK_SLACK) throw new Refused(422, 'time');      // "played" faster than real time
     if (game.score <= 0) throw new Refused(422, 'zero');
 
-    // Both or neither: using the ticket fails if another request was quicker
+    // One batch, so if another request already used this ticket, nothing is saved
     const now = Date.now();
     try {
         await db.batch([
