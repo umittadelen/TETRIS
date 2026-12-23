@@ -1049,6 +1049,7 @@ displayHighScores();
 document.getElementById('highscores-display').style.display = 'block';
 spinValue('best-val', highScore);
 render();
+document.fonts.load('20px SegDigits', '0');     // only used on the board, where fonts don't load by themselves
 loadWorldScores();
 prepareTicket();
 sendWaiting();

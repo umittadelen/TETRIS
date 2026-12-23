@@ -16,7 +16,7 @@
     src: url('fonts/OSPixelSans.woff2') format('woff2');
     font-display: block;
 }
-/* Every digit in UI text comes from the 7-segment font instead */
+/* 7-segment digits for the messages on the board */
 @font-face {
     font-family: "SegDigits";
     src: url('fonts/SegmentDigits.woff2') format('woff2');
@@ -30,7 +30,7 @@
     --px-normal: 2px;
     --px-large: 5px;
     --px-title: 8px;
-    --UI-font: "SegDigits", "OSPixel", "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    --UI-font: "OSPixel", "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
     --bg:          #0a0a12;
     --board-bg:    #06060e;
     --panel-bg:    #0e0e1a;
@@ -253,13 +253,6 @@ canvas {
     gap: 6px;
 }
 
-#overlay .final-score .num {
-    font-family: 'DSEG7Classic', monospace;
-    font-size: 13px;
-    line-height: 1;
-    position: relative;
-    top: 2px;
-}
 
 /* ─── BUTTONS ────────────────────────────────────────────── */
 #overlay button,
@@ -506,11 +499,11 @@ canvas {
 }
 
 .hs-score {
-    font-family: 'DSEG7Classic', monospace;
-    font-size: clamp(12px, 1.1vw, 14px);
+    font-size: calc(var(--px-normal) * 10);
+    letter-spacing: calc(var(--px-normal) * 1);
     color: var(--gold);
     text-align: right;
-    padding-right: 8px;
+    padding: 0 8px 0 10px;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -834,9 +827,9 @@ button, input { font-family: var(--UI-font); font-synthesis: none; }
 #overlay, #pause-overlay, #mobile-top-bar, #mobile-controls, .controls-hint { will-change: transform; }
 /* Windows smooths the sides of letters even when they sit exactly on the grid.
    text.js adds this filter there: every pixel becomes fully on or fully off. */
-.hard-text :is(.label, .panel-label, .sub, .txt, h1 span, h2, h3, .hs-rank, .hs-name, .hs-date, #manage-scores-link,
+.hard-text :is(.label, .panel-label, .sub, .txt, h1 span, h2, h3, .hs-rank, .hs-name, .hs-score, .hs-date, .num, #manage-scores-link,
     #highscore-entry-label, #score-status, .confirm-text, p.keyboard-only, .help b, .help span, .controls-hint span, .mobile-mini-label,
-    .page-title, #back, th, td.rank, td.name, #status, .empty) { filter: url(#hard-text); }
+    .page-title, #back, th, td.rank, td.name, td.score, #status, .empty) { filter: url(#hard-text); }
 #overlay .final-score .txt { color: var(--gold); }
 #overlay .final-score .txt.best { color: #fff; }
 

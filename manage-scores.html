@@ -61,7 +61,7 @@
                 const tr = document.createElement('tr');
                 const tdRank = document.createElement('td'); tdRank.className = 'rank'; tdRank.textContent = (i + 1) + '.';
                 const tdName = document.createElement('td'); tdName.className = 'name'; tdName.textContent = entry.name;
-                const tdScore = document.createElement('td'); tdScore.style.color = '#f0c040'; tdScore.style.fontFamily = "DSEG7Classic"; tdScore.textContent = entry.score;
+                const tdScore = document.createElement('td'); tdScore.style.color = '#f0c040'; tdScore.className = 'score'; tdScore.textContent = entry.score;
                 const tdDel = document.createElement('td');
                 const btn = document.createElement('button'); btn.className = 'del'; btn.dataset.index = i; btn.textContent = 'DELETE';
                 tdDel.appendChild(btn);
