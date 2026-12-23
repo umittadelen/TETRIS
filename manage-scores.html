@@ -2,27 +2,30 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Manage Scores</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="text.js"></script>
     <style>
-        body { background: #0a0a12; color: #d0d0ff; font-family: monospace; padding: 40px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; box-sizing: border-box; }
-        h1 { color: #f0c040; letter-spacing: 4px; font-size: 18px; margin-bottom: 24px; }
-        table { border-collapse: collapse; width: 360px; }
-        th { text-align: left; font-size: 10px; letter-spacing: 2px; color: #5a5a8a; padding: 6px 12px; border-bottom: 1px solid #3a3a5c; }
-        td { padding: 8px 12px; border-bottom: 1px solid #1e1e30; font-size: 13px; }
+        body { will-change: transform; overflow: auto; justify-content: flex-start; font-size: calc(var(--px-small) * 10); background: #0a0a12; color: #d0d0ff; font-family: var(--UI-font); padding: 40px 10px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; box-sizing: border-box; }
+        h1 { color: #f0c040; letter-spacing: var(--px-small); font-size: calc(var(--px-normal) * 10); margin-bottom: 24px; }
+        table { border-collapse: collapse; width: min(460px, 100%); }
+        th { text-align: left; font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); color: #5a5a8a; padding: 6px 12px; border-bottom: 1px solid #3a3a5c; }
+        td { padding: 8px 12px; border-bottom: 1px solid #1e1e30; font-size: calc(var(--px-normal) * 10); }
         td:nth-child(3) { border-right: 1px solid #3a3a5c; }
         td:last-child { text-align: right; }
-        button.del { background: #e04040; color: #fff; border: none; padding: 4px 10px; cursor: pointer; font-family: monospace; font-size: 11px; letter-spacing: 1px; }
+        button.del { background: #e04040; color: #fff; border: none; padding: 4px 10px; cursor: pointer; font-family: var(--UI-font); font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); }
         button.del:hover { background: #ff6060; }
-        #status { margin-top: 20px; font-size: 11px; color: #f0c040; letter-spacing: 1px; min-height: 16px; }
-        #clear-all { margin-top: 24px; background: #3a3a5c; color: #d0d0ff; border: 1px solid #5a5a8a; padding: 8px 20px; cursor: pointer; font-family: monospace; font-size: 11px; letter-spacing: 2px; }
+        #status { margin-top: 20px; font-size: calc(var(--px-small) * 10); color: #f0c040; letter-spacing: var(--px-small); min-height: 16px; }
+        #clear-all { margin-top: 24px; background: #3a3a5c; color: #d0d0ff; border: 1px solid #5a5a8a; padding: 8px 20px; cursor: pointer; font-family: var(--UI-font); font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); }
         #clear-all:hover { background: #e04040; color: #fff; border-color: #e04040; }
-        #back { display: block; margin-bottom: 32px; font-size: 11px; letter-spacing: 2px; color: #5a5a8a; text-decoration: none; text-transform: uppercase; }
+        #back { display: block; margin-bottom: 32px; font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); color: #5a5a8a; text-decoration: none; text-transform: uppercase; }
         #back:hover { color: #d0d0ff; }
     </style>
 </head>
 <body>
-    <a href="index.html" id="back">← Back to game</a>
-    <h1>SCOREBOARD MANAGER</h1>
+    <a href="index.html" id="back">Back to game</a>
+    <h1 class="page-title">SCOREBOARD MANAGER</h1>
     <table>
         <thead><tr><th>#</th><th>NAME</th><th>SCORE</th><th></th></tr></thead>
         <tbody id="scores-body"></tbody>
@@ -54,9 +57,9 @@
             }
             scores.forEach((entry, i) => {
                 const tr = document.createElement('tr');
-                const tdRank = document.createElement('td'); tdRank.style.color = '#5a5a8a'; tdRank.textContent = (i + 1) + '.';
-                const tdName = document.createElement('td'); tdName.textContent = entry.name;
-                const tdScore = document.createElement('td'); tdScore.style.color = '#f0c040'; tdScore.style.fontFamily = "'Courier New',monospace"; tdScore.textContent = entry.score;
+                const tdRank = document.createElement('td'); tdRank.className = 'rank'; tdRank.textContent = (i + 1) + '.';
+                const tdName = document.createElement('td'); tdName.className = 'name'; tdName.textContent = entry.name;
+                const tdScore = document.createElement('td'); tdScore.style.color = '#f0c040'; tdScore.style.fontFamily = "DSEG7Classic"; tdScore.textContent = entry.score;
                 const tdDel = document.createElement('td');
                 const btn = document.createElement('button'); btn.className = 'del'; btn.dataset.index = i; btn.textContent = 'DELETE';
                 tdDel.appendChild(btn);
