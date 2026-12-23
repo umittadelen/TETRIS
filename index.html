@@ -70,9 +70,10 @@
 
 			<!-- High Scores Display -->
 			<div id="highscores-display">
-				<h3>HIGH SCORES</h3>
+				<h3 id="highscores-title">HIGH SCORES</h3>
 				<ol id="highscores-list" class="highscores-list"></ol>
 				<a href="manage-scores.html" id="manage-scores-link">manage scores</a>
+				<p id="score-status" role="status"></p>
 				<div id="new-highscore-entry">
 					<p id="highscore-entry-label">NEW HIGH SCORE!</p>
 					<div>
@@ -162,6 +163,8 @@
 
 		<audio id="bg-music" src="./sounds/tetris.mp3" loop preload="none"></audio>
 
+		<script src="rules.js" defer></script>
+		<script src="online.js" defer></script>
 		<script src="script.js" defer></script>
 	</body>
 </html>

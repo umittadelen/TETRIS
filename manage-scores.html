@@ -17,6 +17,7 @@
         button.del { background: #e04040; color: #fff; border: none; padding: 4px 10px; cursor: pointer; font-family: var(--UI-font); font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); }
         button.del:hover { background: #ff6060; }
         #status { margin-top: 20px; font-size: calc(var(--px-small) * 10); color: #f0c040; letter-spacing: var(--px-small); min-height: 16px; }
+        .note { margin-top: 20px; font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); color: #5a5a8a; text-align: center; }
         #clear-all { margin-top: 24px; background: #3a3a5c; color: #d0d0ff; border: 1px solid #5a5a8a; padding: 8px 20px; cursor: pointer; font-family: var(--UI-font); font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); }
         #clear-all:hover { background: #e04040; color: #fff; border-color: #e04040; }
         #back { display: block; margin-bottom: 32px; font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); color: #5a5a8a; text-decoration: none; text-transform: uppercase; }
@@ -30,6 +31,7 @@
         <thead><tr><th>#</th><th>NAME</th><th>SCORE</th><th></th></tr></thead>
         <tbody id="scores-body"></tbody>
     </table>
+    <div class="empty note">Scores saved on this device. World scores are not changed here.</div>
     <div id="status"></div>
     <button id="clear-all">CLEAR ALL SCORES</button>
 

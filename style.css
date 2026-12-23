@@ -471,6 +471,18 @@ canvas {
 }
 #manage-scores-link:hover { color: var(--text-mid); }
 
+/* A full list can be taller than the window: scroll, and never cut off the title */
+#overlay { justify-content: safe center; overflow-y: auto; }
+
+#score-status {
+    margin: 10px 0 0;
+    font-size: calc(var(--px-small) * 10);
+    letter-spacing: calc(var(--px-small) * 1);
+    color: var(--gold);
+    text-align: center;
+}
+#score-status:empty { display: none; }
+
 .hs-rank {
     font-size: calc(var(--px-small) * 10);
     color: var(--text-dim);
@@ -823,7 +835,7 @@ button, input { font-family: var(--UI-font); font-synthesis: none; }
 /* Windows smooths the sides of letters even when they sit exactly on the grid.
    text.js adds this filter there: every pixel becomes fully on or fully off. */
 .hard-text :is(.label, .panel-label, .sub, .txt, h1 span, h2, h3, .hs-rank, .hs-name, .hs-date, #manage-scores-link,
-    #highscore-entry-label, .confirm-text, p.keyboard-only, .help b, .help span, .controls-hint span, .mobile-mini-label,
+    #highscore-entry-label, #score-status, .confirm-text, p.keyboard-only, .help b, .help span, .controls-hint span, .mobile-mini-label,
     .page-title, #back, th, td.rank, td.name, #status, .empty) { filter: url(#hard-text); }
 #overlay .final-score .txt { color: var(--gold); }
 #overlay .final-score .txt.best { color: #fff; }

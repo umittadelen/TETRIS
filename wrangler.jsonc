@@ -1,0 +1,9 @@
+// How Cloudflare runs the score server. The game itself stays on GitHub Pages.
+{
+    "name": "tetris",
+    "main": "server/worker.js",
+    "compatibility_date": "2026-10-01",
+    // Created by Cloudflare on the first deploy
+    "d1_databases": [{ "binding": "DB", "database_name": "tetris-scores" }],
+    "observability": { "enabled": true }
+}

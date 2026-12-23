@@ -20,7 +20,7 @@
     // Centring often puts text on half pixels: nudge it back on
     const BOXES = '#game-wrapper, .panel-box, button, input, #highscores-list, .final-score, .mobile-mini-box, table';
     const TEXTS = '.panel-label, #overlay h1 span, .sub, .final-score, button, h1, h2, h3, .hs-rank, .hs-name, .hs-score, .hs-date, ' +
-        '#manage-scores-link, #highscore-entry-label, .confirm-text, .keyboard-only, .help b, .help span, .controls-hint span, ' +
+        '#manage-scores-link, #highscore-entry-label, #score-status, .confirm-text, .keyboard-only, .help b, .help span, .controls-hint span, ' +
         '.mobile-mini-label, .mobile-stat, #highscores-list > li, th, td, #back, #status';
     const range = document.createRange();
 

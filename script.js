@@ -46,7 +46,7 @@ function playSound(src, volume = 1.0) {
 }
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
-const COLS = 10;
+const { COLS, SHAPES, NEXT_QUEUE_SIZE, CLEAR_TIME, SOFT_MIN, SOFT_MAX, MOVE, TO_COLUMN, SOFT, Game } = TetrisRules;   // rules.js
 const ROWS = hasTouch || window.innerWidth <= 600 ? 20 : 22;   // the standard 20 makes bigger blocks on phones
 
 // Block size, recomputed whenever the window changes
@@ -99,74 +99,9 @@ const COLORS = [
     '#00ff00', // Z - green
 ];
 
-// Pieces use SRS-standard bounding boxes so rotation centres are stable:
-//   I → 4×4,  O → 3×3,  all others → 3×3
-const SHAPES = [
-    // I  (state-0: row 1 of 4-row box)
-    [[0, 0, 0, 0],
-     [1, 1, 1, 1],
-     [0, 0, 0, 0],
-     [0, 0, 0, 0]],
-    // J
-    [[1, 0, 0],
-     [1, 1, 1],
-     [0, 0, 0]],
-    // L
-    [[0, 0, 1],
-     [1, 1, 1],
-     [0, 0, 0]],
-    // O  (3×3 box, minos at cols 1-2 so at spawn x=3 they land on board cols 4-5)
-    [[0, 1, 1],
-     [0, 1, 1],
-     [0, 0, 0]],
-    // S
-    [[0, 1, 1],
-     [1, 1, 0],
-     [0, 0, 0]],
-    // T
-    [[0, 1, 0],
-     [1, 1, 1],
-     [0, 0, 0]],
-    // Z
-    [[1, 1, 0],
-     [0, 1, 1],
-     [0, 0, 0]],
-];
-
-// Tetris guideline speed: (0.8 - (level-1)*0.007)^(level-1) seconds, level is 1-based
-function getGuidelineSpeed(lv) {
-    const l = lv + 1; // lv is 0-based internally
-    return Math.pow(0.8 - (l - 1) * 0.007, l - 1) * 1000;
-}
-
-// SRS kick tables — states: 0=spawn, 1=CW(R), 2=180, 3=CCW(L)
-// dx=right positive, dy=down positive (canvas coords, wiki +y=up is negated)
-const KICKS_JLSTZ = {
-    '0>1': [[ 0,0],[-1, 0],[-1,-1],[0, 2],[-1, 2]],  // 0->R
-    '1>0': [[ 0,0],[ 1, 0],[ 1, 1],[0,-2],[ 1,-2]],  // R->0
-    '1>2': [[ 0,0],[ 1, 0],[ 1, 1],[0,-2],[ 1,-2]],  // R->2
-    '2>1': [[ 0,0],[-1, 0],[-1,-1],[0, 2],[-1, 2]],  // 2->R
-    '2>3': [[ 0,0],[ 1, 0],[ 1,-1],[0, 2],[ 1, 2]],  // 2->L
-    '3>2': [[ 0,0],[-1, 0],[-1, 1],[0,-2],[-1,-2]],  // L->2
-    '3>0': [[ 0,0],[-1, 0],[-1, 1],[0,-2],[-1,-2]],  // L->0
-    '0>3': [[ 0,0],[ 1, 0],[ 1,-1],[0, 2],[ 1, 2]],  // 0->L
-};
-const KICKS_I = {
-    '0>1': [[ 0,0],[-2, 0],[ 1, 0],[-2, 1],[ 1,-2]],  // 0->R
-    '1>0': [[ 0,0],[ 2, 0],[-1, 0],[ 2,-1],[-1, 2]],  // R->0
-    '1>2': [[ 0,0],[-1, 0],[ 2, 0],[-1,-2],[ 2, 1]],  // R->2
-    '2>1': [[ 0,0],[ 1, 0],[-2, 0],[ 1, 2],[-2,-1]],  // 2->R
-    '2>3': [[ 0,0],[ 2, 0],[-1, 0],[ 2,-1],[-1, 2]],  // 2->L
-    '3>2': [[ 0,0],[-2, 0],[ 1, 0],[-2, 1],[ 1,-2]],  // L->2
-    '3>0': [[ 0,0],[ 1, 0],[-2, 0],[ 1, 2],[-2,-1]],  // L->0
-    '0>3': [[ 0,0],[-1, 0],[ 2, 0],[-1,-2],[ 2, 1]],  // 0->L
-};
-const NEXT_QUEUE_SIZE = 3;
-
 // DAS/ARR (guideline: DAS 167ms, ARR 33ms)
 const DAS = 167;
 const ARR = 33;
-const SOFT_DROP_SPEED = 50; // ms per row (guideline: 20× gravity)
 
 // ─── CANVAS SETUP ────────────────────────────────────────────────────────────
 function setupCanvas(canvas, cssW, cssH) {
@@ -209,7 +144,7 @@ function relayout() {
     if (mNextCanvas) setupCanvas(mNextCanvas, M_SIDE_W, M_SIDE_H);
     for (const m of messages) m.x = COLS * BLOCK / 2;
     stackDirty = true;
-    if (nextQueue) { renderNext(); renderHold(); }
+    if (game) { renderNext(); renderHold(); }
     render();
 }
 let relayoutId = 0;
@@ -219,27 +154,15 @@ window.addEventListener('resize', () => {
 });
 
 // ─── GAME STATE ──────────────────────────────────────────────────────────────
-let grid, piece, nextQueue, heldIdx, canHold;
-let score, level, linesCleared, combo, b2b;
-let lastActionRotation, pieceRotation, lastKick = 0;
-let bag;
-let dropTimer, softDropTimer, lastTime;
+let game = null;           // the running or last played game, see rules.js
+let lastTime, partMs = 0;  // time of the last frame, and the part of a millisecond left over
 let messages = [];
 let gameRunning = false;
 let gamePaused = false;
 let animFrame;
 let stackDirty = true;     // settled blocks changed, repaint the cached layer
 let lastFrameKey = '';     // what the last drawn frame looked like
-let queuedRotation = 0;    // rotate pressed during a line clear, applied to the next piece
 let touchDrop = null;      // ms per row while a finger is dragging down
-
-// Lock delay
-const LOCK_DELAY = 500;
-const MAX_LOCK_RESETS = 15;
-let lockTimer = 0, lockDelayActive = false, lockResets = 0;
-
-// Line clear animation
-let lineClearAnim = null; // { rows, timer, total, num, lv, prevB2b }
 
 // Board shake
 let shakeTimer = 0, shakeAmt = 0, shakeX = 0, shakeY = 0;
@@ -254,6 +177,8 @@ let pieceEnterAnim = 0; // ms remaining
 
 // Live rank target
 let rankTarget = null; // { score, name, rank }
+let rankBoard = [];    // the score list as it was when the game began
+let ticket = null;     // makes this game count for the world scores, see online.js
 
 // High score (single best score for the "Best" display)
 let highScore = parseInt(localStorage.getItem('tetrisHigh') || '0');
@@ -278,309 +203,54 @@ function timeAgo(ts) {
     return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function getSpeed() {
-    return Math.max(17, getGuidelineSpeed(level));
-}
+// ─── PLAYING ─────────────────────────────────────────────────────────────────
+// Every move goes to the rules through game.act, which also logs it for the score server
+const movePiece = dir => game.act(dir < 0 ? MOVE.left : MOVE.right);
+const stepDown = () => game.act(MOVE.down);
+const rotatePiece = (ccw = false) => { game.act(ccw ? MOVE.ccw : MOVE.cw); };
+const holdPiece = () => { game.act(MOVE.hold); };
+const hardDrop = () => { game.act(MOVE.drop); };
+const returnToColumn = col => { if (game.piece.x !== col) game.act(TO_COLUMN + col); };
+const setSoftDrop = (ms, atOnce = false) => { game.act(SOFT + ms * 2 + (atOnce ? 1 : 0)); };
 
-function nextFromBag() {
-    if (!bag.length) {
-        bag = [...Array(SHAPES.length).keys()];
-        // shuffle
-        for (let i = bag.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [bag[i], bag[j]] = [bag[j], bag[i]];
-        }
-    }
-    return bag.pop();
-}
-
-function rotateCW(shape) {
-    const rows = shape.length, cols = shape[0].length;
-    const result = Array.from({ length: cols }, () => Array(rows).fill(0));
-    for (let r = 0; r < rows; r++)
-        for (let c = 0; c < cols; c++)
-            result[c][rows - 1 - r] = shape[r][c];
-    return result;
-}
-
-function rotateCCW(shape) {
-    const rows = shape.length, cols = shape[0].length;
-    const result = Array.from({ length: cols }, () => Array(rows).fill(0));
-    for (let r = 0; r < rows; r++)
-        for (let c = 0; c < cols; c++)
-            result[cols - 1 - c][r] = shape[r][c];
-    return result;
-}
-
-function collides(px, py, shape) {
-    for (let r = 0; r < shape.length; r++)
-        for (let c = 0; c < shape[r].length; c++)
-            if (shape[r][c]) {
-                const x = px + c, y = py + r;
-                if (x < 0 || x >= COLS || y >= ROWS) return true;
-                if (y >= 0 && grid[y][x] !== null) return true;
-            }
-    return false;
-}
-
-function cellOccupied(r, c) {
-    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
-    return grid[r][c] !== null;
-}
-
-// ─── PIECE MANAGEMENT ────────────────────────────────────────────────────────
-function resetPieceState() {
-    lastActionRotation = false;
-    pieceRotation = 0;
-    lockResets = 0;
-    lockDelayActive = false; lockTimer = 0;
-    dropTimer = 0; softDropTimer = 0;
-    touchDrop = null;      // a held drag never slams the next piece down
-}
-
-function newPiece() {
-    const idx = nextQueue.shift();
-    nextQueue.push(nextFromBag());
-    piece = {
-        idx,
-        shape: SHAPES[idx].map(r => [...r]),
-        x: Math.floor((COLS - SHAPES[idx][0].length) / 2),
-        y: 0,
-        rot: 0,
-    };
-    canHold = true;
-    resetPieceState();
-    if (collides(piece.x, piece.y, piece.shape)) {
-        endGame();
-        return;
-    }
-    pieceEnterAnim = 180;
-    renderNext();
-    if (queuedRotation) { const r = queuedRotation; queuedRotation = 0; rotatePiece(r < 0); }
-}
-
-function tryRotate(rotated, newRot) {
-    const key = `${pieceRotation}>${newRot}`;
-    const kicks = piece.idx === 0 ? KICKS_I[key] : KICKS_JLSTZ[key];
-    for (const [i, [dx, dy]] of (kicks || [[0,0]]).entries()) {
-        if (!collides(piece.x + dx, piece.y + dy, rotated)) {
-            piece.x += dx; piece.y += dy;
-            piece.shape = rotated;
-            pieceRotation = newRot;
-            lastActionRotation = true;
-            lastKick = i;
-            if (lockDelayActive && lockResets < MAX_LOCK_RESETS) { lockTimer = 0; lockResets++; }
-            return;
-        }
-    }
-}
-
-function rotatePiece(ccw = false) {
-    if (lineClearAnim) { queuedRotation = ccw ? -1 : 1; return; }
-    if (piece.idx === 3) return; // O – no rotation
-    const newRot = ccw ? (pieceRotation + 3) % 4 : (pieceRotation + 1) % 4;
-    tryRotate(ccw ? rotateCCW(piece.shape) : rotateCW(piece.shape), newRot);
-}
-
-function holdPiece() {
-    if (lineClearAnim) return;
-    if (!canHold) return;
-    canHold = false;
-    if (heldIdx === null) {
-        heldIdx = piece.idx;
-        newPiece();
-        canHold = false;
-    } else {
-        const tmp = heldIdx;
-        heldIdx = piece.idx;
-        piece = {
-            idx: tmp,
-            shape: SHAPES[tmp].map(r => [...r]),
-            x: Math.floor((COLS - SHAPES[tmp][0].length) / 2),
-            y: 0,
-            rot: 0,
-        };
-        resetPieceState();
-        if (collides(piece.x, piece.y, piece.shape)) { endGame(); }
-    }
-    renderHold();
-}
-
-function movePiece(dx, dy) {
-    if (lineClearAnim) return false;
-    if (!collides(piece.x + dx, piece.y + dy, piece.shape)) {
-        piece.x += dx;
-        piece.y += dy;
-        if (dx !== 0) {
-            lastActionRotation = false;
-            playSound('./sounds/move.mp3');
-            if (lockDelayActive && lockResets < MAX_LOCK_RESETS) {
-                lockTimer = 0;
-                lockResets++;
-            }
-        }
-        if (dy > 0) { lastActionRotation = false; dropTimer = 0; lockDelayActive = false; lockTimer = 0; }
-        return true;
-    } else if (dy > 0) {
-        if (!lockDelayActive) { lockDelayActive = true; lockTimer = 0; }
-        return false;
-    }
-    return false;
-}
-
-function hardDrop() {
-    if (lineClearAnim) return;
-    const startY = piece.y;
-    let dist = 0;
-    while (!collides(piece.x, piece.y + 1, piece.shape)) { piece.y++; dist++; }
-    if (dist > 0) lastActionRotation = false;
-    // Spawn trail cells from start to landing
-    if (dist > 0) {
-        const cells = [];
+// What the page shows and plays when something happens in the game
+const gameEvents = {
+    piece() { touchDrop = null; },      // a held drag never slams the next piece down
+    next() { pieceEnterAnim = 180; renderNext(); },
+    hold() { renderHold(); },
+    move() { playSound('./sounds/move.mp3'); },
+    fall(from, dist) {
+        const { piece } = game, cells = [];
         for (let r = 0; r < piece.shape.length; r++)
             for (let c = 0; c < piece.shape[r].length; c++)
                 if (piece.shape[r][c])
                     for (let dy = 0; dy < dist; dy++)
-                        cells.push({ x: piece.x + c, y: startY + r + dy });
+                        cells.push({ x: piece.x + c, y: from + r + dy });
         hardDropTrail = { cells, color: COLORS[piece.idx], timer: 0, total: 60 };
-    }
-    lockDelayActive = false; lockTimer = 0;
-    lockPiece(dist, true);
-}
-
-function ghostY() {
-    let gy = piece.y;
-    while (!collides(piece.x, gy + 1, piece.shape)) gy++;
-    return gy;
-}
-
-// ─── T-SPIN DETECTION ────────────────────────────────────────────────────────
-function detectTspin() {
-    if (piece.idx !== 5 || !lastActionRotation) return null;
-    const cy = piece.y + 1, cx = piece.x + 1;
-    const corners = [
-        cellOccupied(cy - 1, cx - 1), cellOccupied(cy - 1, cx + 1),
-        cellOccupied(cy + 1, cx - 1), cellOccupied(cy + 1, cx + 1),
-    ];
-    const count = corners.filter(Boolean).length;
-    if (count < 3) return null;
-    const frontPairs = {
-        0: [corners[0], corners[1]], // front = top  (flat side faces up at spawn)
-        1: [corners[1], corners[3]], // front = right (after CW)
-        2: [corners[2], corners[3]], // front = bottom (after 180)
-        3: [corners[0], corners[2]], // front = left (after CCW)
-    };
-    const [f1, f2] = frontPairs[pieceRotation];
-    return (f1 && f2) || lastKick === 4 ? 'tspin' : 'mini';
-}
-
-// ─── LOCK & CLEAR ────────────────────────────────────────────────────────────
-function lockPiece(dropDist, isHard) {
-    score += dropDist * (isHard ? 2 : 1);
-    lockDelayActive = false; lockTimer = 0;
-    const tspin = detectTspin();
-    // Collect locked cells for flash
-    const flashCells = [];
-    for (let r = 0; r < piece.shape.length; r++)
-        for (let c = 0; c < piece.shape[r].length; c++)
-            if (piece.shape[r][c] && piece.y + r >= 0) {
-                grid[piece.y + r][piece.x + c] = COLORS[piece.idx];
-                flashCells.push({ x: piece.x + c, y: piece.y + r });
-            }
-    stackDirty = true;
-    lockFlash = { cells: flashCells, timer: 0, total: 400 };
-    playSound(isHard ? './sounds/drop.wav' : './sounds/land.wav');
-    const animStarted = clearLines(tspin);
-    if (!animStarted) newPiece();
-    dropTimer = 0;
-}
-
-function clearLines(tspin) {
-    const full = [];
-    for (let r = 0; r < ROWS; r++)
-        if (grid[r].every(c => c !== null)) full.push(r);
-    const num = full.length;
-    let lv = level + 1;
-    const prevB2b = b2b;
-
-    let actionScore = 0, msg = '', isDifficult = false;
-
-    // Prioritize T-spin detection over TETRIS
-    if (tspin === 'tspin') {
-        // T-spin line clears (including T-spin triple)
-        const sc = { 0: 400, 1: 800, 2: 1200, 3: 1600 };
-        const ms = { 0: 'T-SPIN!', 1: 'T-SPIN SINGLE', 2: 'T-SPIN DOUBLE', 3: 'T-SPIN TRIPLE' };
-        isDifficult = true;
-        actionScore = (sc[num] || 0) * lv;
-        msg = ms[num] || 'T-SPIN';
-    } else if (tspin === 'mini') {
-        // Mini T-spin (guideline: 0 lines=100, 1 line=200; no mini double)
-        const sc = { 0: 100, 1: 200, 2: 400 };
-        const ms = { 0: 'MINI T-SPIN', 1: 'MINI T-SPIN SINGLE', 2: 'MINI T-SPIN DOUBLE' };
-        isDifficult = num > 0;
-        actionScore = (sc[num] || 0) * lv;
-        msg = ms[num] || 'MINI T-SPIN';
-    } else if (num === 4) {
-        // Only treat as TETRIS if not a T-spin
-        const sc = { 4: 800 };
-        const ms = { 4: 'TETRIS!' };
-        isDifficult = true;
-        actionScore = (sc[num] || 0) * lv;
-        msg = ms[num] || '';
-    } else {
-        // Singles, doubles, triples
-        const sc = { 1: 100, 2: 300, 3: 500 };
-        const ms = { 1: 'SINGLE', 2: 'DOUBLE', 3: 'TRIPLE' };
-        isDifficult = false;
-        actionScore = (sc[num] || 0) * lv;
-        msg = ms[num] || '';
-    }
-
-    if (actionScore > 0 || num > 0) {
-        if (isDifficult && prevB2b && num > 0) {
-            actionScore = Math.floor(actionScore * 1.5);
-            msg += ' B2B!';
-        }
-        if (isDifficult && num > 0) b2b = true;
-        else if (num > 0) b2b = false;
-
-        score += actionScore;
-
-        if (num > 0) {
-            combo++;
-            if (combo > 0) {
-                score += 50 * combo;  // guideline combo bonus is flat (not level-scaled)
-                msg += ` COMBO x${combo}`;
-            }
-        } else {
-            combo = -1;
-        }
-        if (msg) spawnMessage(msg);
-    } else {
-        combo = -1;
-    }
-
-    if (num > 0) {
-        // Shake on big clears
+    },
+    land(cells, isHard) {
+        stackDirty = true;
+        lockFlash = { cells, timer: 0, total: 400 };
+        playSound(isHard ? './sounds/drop.wav' : './sounds/land.wav');
+    },
+    clear(num, tspin) {
         if (num === 4 || tspin === 'tspin') triggerShake(num === 4 ? 8 : 5);
-        // Start animation – actual row removal deferred to game loop
         playSound(num === 4 ? './sounds/fourLines.wav' : './sounds/lines.wav');
-        lineClearAnim = { rows: full, timer: 0, total: 300, num, lv, prevB2b };
-        linesCleared += num;
-        const newLevel = Math.floor(linesCleared / 10);
-        if (newLevel !== level) { level = newLevel; playSound('./sounds/levelUp.mp3'); lv = level + 1; levelUpFlash = { timer: 0, total: 600 }; spawnMessage('LEVEL UP!'); }
-        updateUI();
-        return true; // caller must NOT call newPiece yet
-    }
-
-    // Remove rows immediately when no animation (num === 0 case never reaches here, but safe)
-    updateUI();
-    return false;
-}
+    },
+    cleared() { stackDirty = true; },
+    level() {
+        playSound('./sounds/levelUp.mp3');
+        levelUpFlash = { timer: 0, total: 600 };
+        spawnMessage('LEVEL UP!');
+    },
+    message(text) { spawnMessage(text); },
+    stats() { updateUI(); },
+    over() { endGame(); },
+};
 
 // ─── FLOATING MESSAGES ───────────────────────────────────────────────────────
 function spawnMessage(text) {
-    let py = piece ? Math.max(piece.y * BLOCK + 20, BLOCK * 3) : ROWS * BLOCK * 0.35;
+    let py = game ? Math.max(game.piece.y * BLOCK + 20, BLOCK * 3) : ROWS * BLOCK * 0.35;
     // Sit below any message still on screen
     for (const m of messages) if (py < m.y + m.height && py > m.y - 24) py = m.y + m.height;
     // Wrap instead of shrinking, so the letters keep their size
@@ -679,15 +349,15 @@ function drawMiniPiece(context, shapeIdx, canvasW, canvasH, miniSize) {
 }
 
 function renderHold() {
-    drawMiniPiece(hctx, heldIdx, SIDE_W, SIDE_H);
-    if (mhctx) drawMiniPiece(mhctx, heldIdx, M_SIDE_W, M_SIDE_H, M_MINI);
+    drawMiniPiece(hctx, game.heldIdx, SIDE_W, SIDE_H);
+    if (mhctx) drawMiniPiece(mhctx, game.heldIdx, M_SIDE_W, M_SIDE_H, M_MINI);
 }
 function renderNext() {
     const w = SIDE_W;
     const totalH = NEXT_QUEUE_SIZE * SIDE_H;
     nctx.clearRect(0, 0, w, totalH);
-    const slotH = Math.floor(totalH / nextQueue.length);
-    nextQueue.forEach((idx, i) => {
+    const slotH = Math.floor(totalH / game.nextQueue.length);
+    game.nextQueue.forEach((idx, i) => {
         const mini = i === 0 ? MINI : snapPx(MINI * 0.72);
         const shape = SHAPES[idx];
         const offX = snapPx((w - shape[0].length * mini) / 2);
@@ -697,7 +367,7 @@ function renderNext() {
                 if (shape[r][c])
                     drawBlockAt(nctx, offX + c * mini, offY + r * mini, mini, COLORS[idx], 1, false);
     });
-    if (mnctx) drawMiniPiece(mnctx, nextQueue[0], M_SIDE_W, M_SIDE_H, M_MINI);
+    if (mnctx) drawMiniPiece(mnctx, game.nextQueue[0], M_SIDE_W, M_SIDE_H, M_MINI);
 }
 
 function drawMessages() {
@@ -740,10 +410,10 @@ function paintStack() {
     for (let r = 0; r <= ROWS; r++) { c.moveTo(0, r * BLOCK); c.lineTo(COLS * BLOCK, r * BLOCK); }
     for (let x = 0; x <= COLS; x++) { c.moveTo(x * BLOCK, 0); c.lineTo(x * BLOCK, ROWS * BLOCK); }
     c.stroke();
-    if (!grid) return;
+    if (!game) return;
     for (let r = 0; r < ROWS; r++)
         for (let x = 0; x < COLS; x++)
-            if (grid[r][x]) drawBlock(c, x, r, grid[r][x]);
+            if (game.grid[r][x]) drawBlock(c, x, r, COLORS[game.grid[r][x] - 1]);
 }
 
 function render() {
@@ -796,9 +466,10 @@ function render() {
     }
 
     // Line clear animation — flash bright then collapse rows
-    if (lineClearAnim) {
-        const t = lineClearAnim.timer / lineClearAnim.total;
-        for (const r of lineClearAnim.rows) {
+    const clearing = game && game.clearing;
+    if (clearing) {
+        const t = 1 - game.clearLeft / CLEAR_TIME;
+        for (const r of clearing.rows) {
             if (t < 0.4) {
                 // Phase 1: bright white flash
                 const flashT = t / 0.4;
@@ -820,7 +491,7 @@ function render() {
         ctx.globalAlpha = 1;
     }
 
-    if (!gameRunning || lineClearAnim) {
+    if (!gameRunning || clearing) {
         drawMessages();
         ctx.restore();
         return;
@@ -828,7 +499,8 @@ function render() {
 
     // Ghost piece: a faint fill and one dim line around the whole shape, so it
     // never looks like settled blocks
-    const gy = ghostY();
+    const { piece } = game;
+    const gy = game.ghostY();
     if (gy !== piece.y) {
         const n = parseInt(COLORS[piece.idx].slice(1), 16);
         const luma = (0.21 * (n >> 16) + 0.72 * (n >> 8 & 255) + 0.07 * (n & 255)) / 255;
@@ -876,9 +548,9 @@ function render() {
 
 function updateUI() {
     const best = highScores.length > 0 ? highScores[0].score : 0;
-    spinValue('score-val', score);
-    spinValue('level-val', level + 1);
-    spinValue('lines-val', linesCleared);
+    spinValue('score-val', game.score);
+    spinValue('level-val', game.level + 1);
+    spinValue('lines-val', game.linesCleared);
     spinValue('best-val', best);
     updateMobileUI();
 }
@@ -920,70 +592,23 @@ function gameLoop(ts) {
     const dt = lastTime ? Math.min(ts - lastTime, 100) : 0;
     lastTime = ts;
 
-    // Line clear animation (blocks gameplay while running)
-    if (lineClearAnim) {
-        lineClearAnim.timer += dt;
-        if (lineClearAnim.timer >= lineClearAnim.total) {
-            const { rows, num, lv, prevB2b } = lineClearAnim;
-            // Remove all full rows first (bottom-to-top), then add empty rows at top
-            for (const r of [...rows].sort((a, b) => b - a)) {
-                grid.splice(r, 1);
-            }
-            for (let i = 0; i < rows.length; i++) {
-                grid.unshift(Array(COLS).fill(null));
-            }
-            stackDirty = true;
-            // Perfect clear check (after rows removed)
-            if (grid.every(row => row.every(c => c === null))) {
-                const pcBase = { 1: 800, 2: 1200, 3: 1800, 4: 2000 };
-                let pcScore = (pcBase[num] || 0) * lv;
-                if (num === 4 && prevB2b) pcScore = 3200 * lv;
-                score += pcScore;
-                spawnMessage('PERFECT CLEAR!');
-                updateUI();
-            }
-            lineClearAnim = null;
-            newPiece();
-        }
-    } else {
-        // Gravity
-        dropTimer += dt;
-        if (dropTimer >= getSpeed()) {
-            dropTimer = 0;
-            movePiece(0, 1);
-        }
+    // Fast drop: a finger dragging down, or a held key
+    const soft = touchDrop ?? (keyHeld['ArrowDown'] || keyHeld['s'] ? SOFT_MAX : 0);
+    if (soft !== game.soft && !game.clearing) setSoftDrop(soft);
 
-        // Soft drop (held down key) — fixed 50ms per row, independent of gravity
-        const softInterval = touchDrop ?? (keyHeld['ArrowDown'] || keyHeld['s'] ? SOFT_DROP_SPEED : null);
-        if (softInterval !== null) {
-            softDropTimer += dt;
-            while (softInterval !== null && softDropTimer >= softInterval) {
-                softDropTimer -= softInterval;
-                if (movePiece(0, 1)) score += 1;
-                else break;
-            }
-        } else {
-            softDropTimer = 0;
-        }
+    // The rules count whole milliseconds
+    partMs += dt;
+    const ms = Math.floor(partMs);
+    partMs -= ms;
+    game.advance(ms);
+    if (!gameRunning) return;
 
-        // Lock delay
-        if (lockDelayActive) {
-            lockTimer += dt;
-            if (lockTimer >= LOCK_DELAY) {
-                lockDelayActive = false; lockTimer = 0;
-                if (collides(piece.x, piece.y + 1, piece.shape)) lockPiece(0, false);
-            }
-        }
-
-        // DAS/ARR
-        const now = ts;
+    // DAS/ARR
+    if (!game.clearing) {
         for (const key of ['ArrowLeft', 'ArrowRight', 'a', 'd']) {
-            if (keyHeld[key]) {
-                if (now - keyPress[key] >= DAS && now - keyRepeat[key] >= ARR) {
-                    keyRepeat[key] = now;
-                    if (key === 'ArrowLeft' || key === 'a') movePiece(-1, 0);
-                    if (key === 'ArrowRight' || key === 'd') movePiece(1, 0);
-                }
+            if (keyHeld[key] && ts - keyPress[key] >= DAS && ts - keyRepeat[key] >= ARR) {
+                keyRepeat[key] = ts;
+                movePiece(key === 'ArrowLeft' || key === 'a' ? -1 : 1);
             }
         }
     }
@@ -1022,18 +647,17 @@ function gameLoop(ts) {
     messages = messages.filter(m => m.life > 0);
 
     // Live rank target — check if we just passed someone
-    if (rankTarget && score > rankTarget.score) {
+    if (rankTarget && game.score > rankTarget.score) {
         spawnMessage(`YOU PASSED ${rankTarget.name}!`);
         playSound('./sounds/levelUp.mp3', 0.5);
         const nextIdx = rankTarget.rank - 2;
-        rankTarget = nextIdx >= 0
-            ? { score: highScores[nextIdx].score, name: highScores[nextIdx].name, rank: nextIdx + 1 }
-            : null;
+        rankTarget = nextIdx >= 0 ? { ...rankBoard[nextIdx], rank: nextIdx + 1 } : null;
     }
 
     // Skip drawing when nothing on the board has changed
-    const animating = lineClearAnim || hardDropTrail || lockFlash || levelUpFlash || pieceEnterAnim > 0 || shakeTimer > 0 || messages.length;
-    const frameKey = animating || stackDirty ? '' : `${piece.idx},${piece.x},${piece.y},${pieceRotation}`;
+    const { piece } = game;
+    const animating = game.clearing || hardDropTrail || lockFlash || levelUpFlash || pieceEnterAnim > 0 || shakeTimer > 0 || messages.length;
+    const frameKey = animating || stackDirty ? '' : `${piece.idx},${piece.x},${piece.y},${game.pieceRotation}`;
     if (!frameKey || frameKey !== lastFrameKey) render();
     lastFrameKey = frameKey;
     if (gameRunning) animFrame = requestAnimationFrame(gameLoop);
@@ -1081,9 +705,9 @@ document.addEventListener('keydown', e => {
         keyHeld[key] = true;
         keyPress[key] = now;
         keyRepeat[key] = now;
-        if (key === 'ArrowLeft' || key === 'a') { movePiece(-1, 0); e.preventDefault(); }
-        if (key === 'ArrowRight' || key === 'd') { movePiece(1, 0); e.preventDefault(); }
-        if (key === 'ArrowDown' || key === 's') { movePiece(0, 1); e.preventDefault(); }
+        if (key === 'ArrowLeft' || key === 'a') { movePiece(-1); e.preventDefault(); }
+        if (key === 'ArrowRight' || key === 'd') { movePiece(1); e.preventDefault(); }
+        if (key === 'ArrowDown' || key === 's') { stepDown(); e.preventDefault(); }
         return;
     }
 
@@ -1135,11 +759,16 @@ function saveHighScores() {
     localStorage.setItem('tetrisHighScores', JSON.stringify(highScores));
 }
 
+// The world's best when the score server answers, otherwise the ones on this device
+const shownScores = () => worldScores || highScores;
+
 function displayHighScores() {
+    document.getElementById('highscores-title').textContent = worldScores ? 'WORLD SCORES' : 'HIGH SCORES';
+    document.getElementById('manage-scores-link').textContent = worldScores ? 'my scores' : 'manage scores';
     const highscoresList = document.getElementById('highscores-list');
     highscoresList.innerHTML = ''; // Clear previous entries
     
-    if (highScores.length === 0) {
+    if (shownScores().length === 0) {
         const li = document.createElement('li');
         li.style.cssText = 'text-align:center; padding: 20px;';
         li.textContent = 'No high scores yet!';
@@ -1147,7 +776,7 @@ function displayHighScores() {
         return;
     }
 
-    highScores.forEach((entry, index) => {
+    shownScores().forEach((entry, index) => {
         const li = document.createElement('li');
         li.className = 'highscore-item';
         
@@ -1183,42 +812,24 @@ function initGame() {
     document.getElementById('final-score').style.display = 'none';
     document.getElementById('new-highscore-entry').style.display = 'none';
     document.getElementById('highscores-display').style.display = 'none';
-    stackDirty = true; queuedRotation = 0; releaseInput();
-    grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
-    bag = [];
-    nextQueue = Array.from({ length: NEXT_QUEUE_SIZE }, () => nextFromBag());
-    heldIdx = null;
-    canHold = true;
-    score = 0;
-    level = 0;
-    linesCleared = 0;
-    combo = -1;
-    b2b = false;
-    lastActionRotation = false;
-    pieceRotation = 0;
+    stackDirty = true; releaseInput();
+    ticket = takeTicket();      // from the score server; without one the game only counts on this device
+    game = new Game({ rows: ROWS, seed: ticket ? ticket.seed : Math.floor(Math.random() * 2 ** 32), on: gameEvents });
     messages = [];
-    dropTimer = 0;
-    softDropTimer = 0;
-    lastTime = null;
+    lastTime = null; partMs = 0;
     gameRunning = true;
     gamePaused = false;
-    lockDelayActive = false; lockTimer = 0;
-    lineClearAnim = null;
     shakeTimer = 0; shakeAmt = 0; shakeX = 0; shakeY = 0;
     hardDropTrail = null;
     lockFlash = null;
-    lockResets = 0;
     pieceEnterAnim = 0;
     levelUpFlash = null;
     rankTarget = null;
-    if (highScores.length > 0) {
-        for (let i = highScores.length - 1; i >= 0; i--) {
-            rankTarget = { score: highScores[i].score, name: highScores[i].name, rank: i + 1 };
-            break;
-        }
-    }
+    rankBoard = shownScores();
+    if (rankBoard.length) rankTarget = { ...rankBoard[rankBoard.length - 1], rank: rankBoard.length };
+    setScoreStatus('');
     document.getElementById('pause-overlay').style.display = 'none';
-    newPiece();
+    game.start();
     renderHold();
     updateUI();
     bgMusic.currentTime = 0;
@@ -1227,6 +838,7 @@ function initGame() {
 
 function endGame() {
     if (!gameRunning) return;
+    const { score } = game;
     gameRunning = false;
     cancelAnimationFrame(animFrame);
     animFrame = null;
@@ -1344,28 +956,65 @@ document.getElementById('skip-save-btn').addEventListener('click', () => {
     });
 });
 
-document.getElementById('start-btn').addEventListener('click', () => {
+document.getElementById('start-btn').addEventListener('click', async () => {
+    if (!nextTicket && ticketRequest) {
+        const waitingFor = game;
+        await Promise.race([ticketRequest, new Promise(done => setTimeout(done, 1000))]);
+        if (gameRunning || game !== waitingFor) return;     // clicked twice
+    }
     cancelAnimationFrame(animFrame);
     initGame();
     animFrame = requestAnimationFrame(gameLoop);
 });
 
-// Event listener for submitting player name with duplicate/case-insensitive check
-document.getElementById('submit-name-btn').addEventListener('click', () => {
-    const playerNameInput = document.getElementById('player-name-input');
-    let playerName = playerNameInput.value.trim().replace(/\s+/g, ' ');
-    
-    if (!playerName) {
-        playerName = 'Anonymous'; 
+const setScoreStatus = text => { document.getElementById('score-status').textContent = text; };
+
+// Send the finished game to the score server. Returns the name to save it under,
+// or null when the player has to pick another one.
+async function addToWorldScores(name) {
+    if (!SCORE_SERVER) return name;
+    if (!ticket) { setScoreStatus('OFFLINE GAME, SAVED ON THIS DEVICE'); return name; }
+    const played = game;
+    const say = text => { if (game === played) setScoreStatus(text); };     // not over a newer game
+    const entry = { ticket: ticket.ticket, rules: ticket.rules, rows: game.rows, log: game.log, name };
+    say('SENDING...');
+    try {
+        const { name: saved, rank } = await sendGame(entry);
+        say(`YOU ARE NUMBER ${rank} IN THE WORLD`);
+        return name ? saved : name;
+    } catch (e) {
+        if (e.refused === 'taken') { say('NAME TAKEN, TRY ANOTHER'); return null; }
+        if (e.refused === 'name') { say('USE LETTERS AND NUMBERS'); return null; }
+        if (e.refused === 'used') say('ALREADY ADDED');
+        else if (e.refused === 'rules') say('GAME UPDATED, PLEASE RELOAD THE PAGE');
+        else if (e.refused) say('NOT ADDED TO THE WORLD SCORES');
+        else { keepForLater(entry); say('OFFLINE, WILL BE SENT LATER'); }
+        return name;
     }
-    if (playerName.length > 10) playerName = playerName.substring(0, 10);
+}
+
+// Event listener for submitting player name with duplicate/case-insensitive check
+let submitting = false;
+document.getElementById('submit-name-btn').addEventListener('click', async () => {
+    if (submitting) return;
+    const playerNameInput = document.getElementById('player-name-input');
+    const typed = playerNameInput.value.trim().replace(/\s+/g, ' ').substring(0, 10);
+    const played = game, { score } = game;
+    let playerName = typed;
+    if (SCORE_SERVER) {
+        submitting = true;
+        playerName = await addToWorldScores(typed);
+        submitting = false;
+        if (playerName === null) { if (game === played) playerNameInput.focus(); return; }
+    }
+    if (!playerName) playerName = 'Anonymous';
 
     // 1. Check for case-insensitive duplicate
     const normalizedName = playerName.toLowerCase();
     const existingEntryIndex = highScores.findIndex(s => s.name.toLowerCase() === normalizedName);
     // Same player, whatever the capitals: keep the spelling already on the board
     if (existingEntryIndex !== -1) playerName = highScores[existingEntryIndex].name;
-    if (playerNameInput.value.trim()) localStorage.setItem('tetrisPlayerName', playerName);
+    if (typed) localStorage.setItem('tetrisPlayerName', playerName);
 
     if (existingEntryIndex !== -1) {
         // Name exists: Only update if the new score is strictly higher
@@ -1391,6 +1040,7 @@ document.getElementById('submit-name-btn').addEventListener('click', () => {
     // 3. Save and UI update
     saveHighScores();
     displayHighScores();
+    if (game !== played) return;        // already playing the next one
 
     document.getElementById('new-highscore-entry').style.display = 'none';
     document.getElementById('start-btn').style.display = 'block';
@@ -1416,6 +1066,9 @@ displayHighScores();
 document.getElementById('highscores-display').style.display = 'block';
 spinValue('best-val', highScore);
 render();
+loadWorldScores();
+prepareTicket();
+sendWaiting();
 
 // GSAP entrance animation for the title overlay
 (function animateOverlay() {
@@ -1445,9 +1098,9 @@ function setupBtn(id, action, key) {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, up);
     btn.addEventListener('contextmenu', e => e.preventDefault());
 }
-setupBtn('tb-left', () => movePiece(-1, 0), 'ArrowLeft');
-setupBtn('tb-right', () => movePiece(1, 0), 'ArrowRight');
-setupBtn('tb-down', () => movePiece(0, 1), 'ArrowDown');
+setupBtn('tb-left', () => movePiece(-1), 'ArrowLeft');
+setupBtn('tb-right', () => movePiece(1), 'ArrowRight');
+setupBtn('tb-down', () => stepDown(), 'ArrowDown');
 setupBtn('tb-rotate', () => rotatePiece(false));
 setupBtn('tb-hard', () => hardDrop());
 setupBtn('tb-hold', () => holdPiece());
@@ -1463,20 +1116,10 @@ const DROP_START = 22;          // px down before the fast drop starts
 const NUDGE = 13;               // px up that counts as a rotate nudge
 const FLICK_MS = 260;
 const FLICK_SPEED = 0.55;       // px per ms
-const SOFT_DROP_FAST = 20;      // ms per row at the end of a long drag
 
 const SLIP_MS = 80;             // sideways slips this soon before a pull down are undone
 
 let drag = null;
-
-// Put the piece back in a column it just left, as far as the stack allows
-function returnToColumn(col) {
-    while (piece.x !== col) {
-        const dir = Math.sign(col - piece.x);
-        if (collides(piece.x + dir, piece.y, piece.shape)) return;
-        piece.x += dir;
-    }
-}
 
 // A thumb rarely pulls straight down. When a drop starts, find where the finger turned
 // downwards and undo any column change that came from a small slip around that point.
@@ -1490,7 +1133,7 @@ function undoSlip(x, y, step) {
     for (const p of [path[before], path[turn]]) {
         if (Math.abs(x - p.x) < step * 0.8) { returnToColumn(p.col); break; }
     }
-    if (piece.x === drag.startCol) drag.sideways = false;   // can still be a flick
+    if (game.piece.x === drag.startCol) drag.sideways = false;   // can still be a flick
 }
 
 document.addEventListener('pointerdown', e => {
@@ -1501,8 +1144,8 @@ document.addEventListener('pointerdown', e => {
         return;
     }
     drag = {
-        id: e.pointerId, piece, startCol: piece.x,
-        path: [{ t: e.timeStamp, x: e.clientX, y: e.clientY, col: piece.x }],
+        id: e.pointerId, piece: game.piece, startCol: game.piece.x,
+        path: [{ t: e.timeStamp, x: e.clientX, y: e.clientY, col: game.piece.x }],
         startX: e.clientX, startY: e.clientY, startT: e.timeStamp,
         x: e.clientX,           // sideways anchor
         y: e.clientY,           // anchor for starting a drop
@@ -1515,9 +1158,9 @@ document.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id || !gameRunning || gamePaused) return;
     const { clientX: x, clientY: y } = e;
     // New piece under the same finger: start over from here
-    if (drag.piece !== piece) {
+    if (drag.piece !== game.piece) {
         if (drag.dropping) { drag.dropping = false; drag.spent = true; }
-        drag.piece = piece;
+        drag.piece = game.piece;
         drag.y = y;
         drag.path = [];
     }
@@ -1531,7 +1174,7 @@ document.addEventListener('pointermove', e => {
     if (Math.abs(dx) >= first) {
         const dir = Math.sign(dx), n = Math.max(1, Math.floor(Math.abs(dx) / step));
         let moved = 0;
-        while (moved < n && movePiece(dir, 0)) moved++;
+        while (moved < n && movePiece(dir)) moved++;
         // At a wall the anchor follows the finger, so turning back responds at once
         drag.x = moved < n ? x : drag.x + dir * n * step;
         if (!drag.dropping) { drag.sideways = true; drag.y = Math.max(drag.y, y - DROP_START / 2); }
@@ -1539,25 +1182,25 @@ document.addEventListener('pointermove', e => {
 
     if (!drag.dropping) {
         if (y < drag.y) drag.y = y;
-        if (y - drag.y > DROP_START && !lineClearAnim) {
+        if (y - drag.y > DROP_START && !game.clearing) {
             undoSlip(x, y, step);
             drag.x = x;             // sideways distance so far doesn't count during the drop
             drag.dropping = drag.armed = true;
             drag.low = y;
-            softDropTimer = SOFT_DROP_SPEED; // first row drops at once
+            setSoftDrop(SOFT_MAX, true);    // first row drops at once
         }
     }
     if (drag.dropping) {
         // The further down you pull, the faster it goes
         const pull = Math.min(1, Math.max(0, (y - drag.y - DROP_START) / 130));
-        touchDrop = SOFT_DROP_SPEED + (SOFT_DROP_FAST - SOFT_DROP_SPEED) * pull;
+        touchDrop = Math.round(SOFT_MAX + (SOFT_MIN - SOFT_MAX) * pull);
         if (drag.armed) {
             if (y > drag.low) drag.low = y;
             else if (drag.low - y >= NUDGE) { rotatePiece(); drag.armed = false; drag.low = y; }
         } else if (y < drag.low) drag.low = y;                                   // still going up
         else if (y - drag.low >= NUDGE / 2) { drag.armed = true; drag.low = y; } // heading down again
     }
-    drag.path.push({ t: e.timeStamp, x, y, col: piece.x });
+    drag.path.push({ t: e.timeStamp, x, y, col: game.piece.x });
     if (drag.path.length > 120) drag.path.shift();
 });
 
@@ -1571,7 +1214,7 @@ function endDrag(e) {
     const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
     if (!d.moved && time < 350) { rotatePiece(); return; }
     // Flicks act only on the piece they started on
-    if (d.spent || d.piece !== piece || d.sideways || time > FLICK_MS) return;
+    if (d.spent || d.piece !== game.piece || d.sideways || time > FLICK_MS) return;
     if (Math.abs(dy) < 36 || Math.abs(dy) < Math.abs(dx) * 1.4 || Math.abs(dy) / time < FLICK_SPEED) return;
     if (dy > 0) {
         returnToColumn(d.startCol);     // a slanted flick still drops where the piece was
@@ -1583,9 +1226,9 @@ document.addEventListener('pointercancel', endDrag);
 
 // Update mobile stat bar alongside desktop UI — patched into updateUI directly
 function updateMobileUI() {
-    spinValue('m-score', score);
-    spinValue('m-level', level + 1);
-    spinValue('m-lines', linesCleared);
+    spinValue('m-score', game.score);
+    spinValue('m-level', game.level + 1);
+    spinValue('m-lines', game.linesCleared);
 }
 
 // Stop the page scrolling or zooming while playing
