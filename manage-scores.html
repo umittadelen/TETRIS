@@ -6,6 +6,7 @@
     <title>Manage Scores</title>
     <link rel="stylesheet" href="style.css">
     <script src="text.js"></script>
+    <script src="online.js"></script>
     <style>
         body { will-change: transform; overflow: auto; justify-content: flex-start; font-size: calc(var(--px-small) * 10); background: #0a0a12; color: #d0d0ff; font-family: var(--UI-font); padding: 40px 10px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; box-sizing: border-box; }
         h1 { color: #f0c040; letter-spacing: var(--px-small); font-size: calc(var(--px-normal) * 10); margin-bottom: 24px; }
@@ -18,6 +19,15 @@
         button.del:hover { background: #ff6060; }
         #status { margin-top: 20px; font-size: calc(var(--px-small) * 10); color: #f0c040; letter-spacing: var(--px-small); min-height: 16px; }
         .note { margin-top: 20px; font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); color: #5a5a8a; text-align: center; }
+        #my-code { display: none; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 32px; padding: 16px; width: min(460px, 100%); border: 2px solid #3a3a5c; background: #0e0e1a; }
+        #my-code .note { margin: 0; line-height: 1.6; }
+        #my-code h2 { font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); color: #5a5a8a; }
+        #code { font-size: calc(var(--px-normal) * 10); letter-spacing: var(--px-normal); color: #f0c040; user-select: all; -webkit-user-select: all; }
+        #my-code form { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+        #my-code button { background: #3a3a5c; color: #d0d0ff; border: 1px solid #5a5a8a; padding: 8px 14px; cursor: pointer; font-family: var(--UI-font); font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); }
+        #my-code button:hover { background: #5a5a8a; }
+        #code-message { color: #f0c040; }
+        #code-message:empty { display: none; }
         #clear-all { margin-top: 24px; background: #3a3a5c; color: #d0d0ff; border: 1px solid #5a5a8a; padding: 8px 20px; cursor: pointer; font-family: var(--UI-font); font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); }
         #clear-all:hover { background: #e04040; color: #fff; border-color: #e04040; }
         #back { display: block; margin-bottom: 32px; font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); color: #5a5a8a; text-decoration: none; text-transform: uppercase; }
@@ -27,6 +37,17 @@
 <body>
     <a href="index.html" id="back">Back to game</a>
     <h1 class="page-title">SCOREBOARD MANAGER</h1>
+    <div id="my-code">
+        <h2>MY CODE</h2>
+        <div id="code"></div>
+        <button id="copy-code">COPY</button>
+        <div class="empty note">Type it once on your other devices to use your name there. Keep it private.</div>
+        <form id="code-form">
+            <input type="text" id="other-code" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Other code" aria-label="Code from another device" class="player-name-input">
+            <button>USE CODE</button>
+        </form>
+        <div class="empty note" id="code-message" role="status"></div>
+    </div>
     <table>
         <thead><tr><th>#</th><th>NAME</th><th>SCORE</th><th></th></tr></thead>
         <tbody id="scores-body"></tbody>
@@ -88,6 +109,33 @@
         });
 
         render();
+
+        // The code that lets the player's other devices use their name
+        async function showMyCode() {
+            const code = await playerCode();
+            if (!isCode(code)) return;      // the server can't be reached yet
+            document.getElementById('code').textContent = showCode(code);
+            document.getElementById('my-code').style.display = 'flex';
+            snapText();
+        }
+        const say = text => { document.getElementById('code-message').textContent = text; snapText(); };
+        document.getElementById('copy-code').addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(document.getElementById('code').textContent); say('Copied.'); }
+            catch { say('Select the code to copy it.'); }
+        });
+        document.getElementById('code-form').addEventListener('submit', async e => {
+            e.preventDefault();
+            const box = document.getElementById('other-code');
+            if (!box.value.trim()) return;
+            say('Checking...');
+            try {
+                const name = await useCode(box.value);
+                box.value = '';
+                await showMyCode();
+                say(name ? `Done. You are ${name} on this device too.` : 'Done.');
+            } catch (e) { say(e.refused ? 'Wrong code. It works after you save your first world score.' : 'No connection, try again.'); }
+        });
+        if (SCORE_SERVER) showMyCode();
     </script>
 </body>
 </html>

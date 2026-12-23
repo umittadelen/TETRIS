@@ -120,10 +120,25 @@ check('bad name', (await game('<b>x', other)).answer.error === 'name' && (await 
 check('broken text', (await ask('POST', '/scores', '{')).error === 'json' && (await ask('POST', '/scores', 'null')).error === 'json');
 const a1 = await game('', me), a2 = await game('anonymous', other);
 check('two Anonymous players', a1.answer.name === 'Anonymous' && a2.answer.name === 'Anonymous' && !a2.answer.error);
+// One player, several devices
+const code = 'K7QM4XPA9TRW', phone = 'c'.repeat(32), join = (key, code, create) => ask('POST', '/device', { key, code, create });
+check('unknown or mistyped code', (await join(phone, code)).error === 'code' && (await join(phone, 'K7QM')).error === 'code');
+check('an old key turns into a code and keeps its name', (await join(me, code, true)).name === 'Umit');
+check('doing that twice changes nothing', (await join(me, code, true)).name === 'Umit');
+check('the old key alone no longer works', (await game('Umit', me, { pieces: 20 })).answer.error === 'taken');
+check('phone has its own name first', (await game('Phone', phone, { pieces: 20 })).answer.name === 'Phone');
+check('phone without the code is refused', (await game('umit', phone, { pieces: 20 })).answer.error === 'taken');
+check('phone types the code and gets the name', (await join(phone, code)).name === 'Umit');
+const both2 = await game('umit', code, { pieces: 200 });
+check('same name, same score row on every device', both2.answer.name === 'Umit' && both2.answer.best >= again.answer.best);
+check('the name the phone had comes along', (await game('Phone', code, { pieces: 20 })).answer.name === 'Phone');
+check('strangers are still refused', (await game('Umit', other, { pieces: 20 })).answer.error === 'taken' && (await join(other, 'K7QM4XPA9TRX')).error === 'code');
+check('Anonymous score moves with the player', (await ask('GET', '/scores')).scores.filter(s => s.name === 'Anonymous').length === 2);
+check('nobody takes names by naming a code', (await join('zz', code)).error === 'key');
 const late = await ask('POST', '/game'); ahead += 25 * 3600 * 1000;
 check('day-old ticket', (await ask('POST', '/scores', { ...first.sent, ticket: late.ticket })).error === 'expired');
 const race = await ask('POST', '/game'), rg = play(race.seed, 20, 40); ahead += rg.time;
-const both = await Promise.all([1, 2].map(() => ask('POST', '/scores', { ...first.sent, ticket: race.ticket, log: rg.log })));
+const both = await Promise.all([1, 2].map(() => ask('POST', '/scores', { ...first.sent, key: code, ticket: race.ticket, log: rg.log })));
 check('sent twice at the same moment counts once', both.filter(r => r.error === 'used').length === 1);
 const list = (await ask('GET', '/scores')).scores;
 check('list is sorted and holds no private data', list.every((s, i) => !i || list[i - 1].score >= s.score) && Object.keys(list[0]).join() === 'name,score,date', JSON.stringify(list.map(s => [s.name, s.score])));

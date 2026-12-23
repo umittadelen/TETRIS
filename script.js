@@ -758,7 +758,7 @@ const shownScores = () => worldScores || highScores;
 
 function displayHighScores() {
     document.getElementById('highscores-title').textContent = worldScores ? 'WORLD SCORES' : 'HIGH SCORES';
-    document.getElementById('manage-scores-link').textContent = worldScores ? 'my scores' : 'manage scores';
+    document.getElementById('manage-scores-link').textContent = worldScores ? 'my scores and code' : 'manage scores';
     const highscoresList = document.getElementById('highscores-list');
     highscoresList.innerHTML = '';
     
@@ -844,6 +844,7 @@ function endGame() {
     
     const previousBest = highScores.length > 0 ? highScores[0].score : 0;
 
+    document.getElementById('code-entry').style.display = 'none';
     let isNewHighScoreForTable = false;
     if (score > 0 && (highScores.length < MAX_HIGH_SCORES || score > highScores[highScores.length - 1].score)) {
         isNewHighScoreForTable = true;
@@ -973,7 +974,11 @@ async function addToWorldScores(name) {
         say(`YOU ARE NUMBER ${rank} IN THE WORLD`);
         return name ? saved : name;
     } catch (e) {
-        if (e.refused === 'taken') { say('NAME TAKEN, TRY ANOTHER'); return null; }
+        if (e.refused === 'taken') {
+            say('NAME TAKEN. YOURS? USE YOUR CODE');
+            if (game === played) document.getElementById('code-entry').style.display = 'flex';
+            return null;
+        }
         if (e.refused === 'name') { say('USE LETTERS AND NUMBERS'); return null; }
         if (e.refused === 'used') say('ALREADY ADDED');
         else if (e.refused === 'rules') say('GAME UPDATED, PLEASE RELOAD THE PAGE');
@@ -982,6 +987,21 @@ async function addToWorldScores(name) {
         return name;
     }
 }
+
+// The name is theirs, but from another device: their code gets it back
+document.getElementById('use-code-btn').addEventListener('click', async () => {
+    const box = document.getElementById('code-input'), played = game;
+    if (submitting || !box.value.trim()) { box.focus(); return; }
+    submitting = true;
+    setScoreStatus('CHECKING...');
+    let problem = '';
+    try { await useCode(box.value); } catch (e) { problem = e.refused ? 'WRONG CODE' : 'NO CONNECTION, TRY AGAIN'; }
+    submitting = false;
+    if (game !== played) return;
+    if (problem) { setScoreStatus(problem); box.focus(); return; }
+    document.getElementById('code-entry').style.display = 'none';
+    document.getElementById('submit-name-btn').click();
+});
 
 // Save the score under the typed name, one entry per player
 let submitting = false;
@@ -1041,7 +1061,8 @@ document.getElementById('submit-name-btn').addEventListener('click', async () =>
 
 document.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.repeat || e.target.closest('button, a')) return;
-    if (document.getElementById('new-highscore-entry').style.display === 'flex') document.getElementById('submit-name-btn').click();
+    if (document.getElementById('new-highscore-entry').style.display === 'flex')
+        document.getElementById(e.target.id === 'code-input' ? 'use-code-btn' : 'submit-name-btn').click();
 });
 
 loadHighScores();
@@ -1053,6 +1074,7 @@ document.fonts.load('20px SegDigits', '0');     // only used on the board, where
 loadWorldScores();
 prepareTicket();
 sendWaiting();
+window.addEventListener('online', () => { prepareTicket(); sendWaiting(); });
 
 // Drop the title letters in
 (function animateOverlay() {

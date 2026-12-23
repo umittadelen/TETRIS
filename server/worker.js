@@ -3,6 +3,7 @@
 //   GET  /scores   the best scores
 //   POST /game     a ticket for one game: its random seed, signed and dated
 //   POST /scores   a finished game: { ticket, rules, rows, log, name, key }
+//   POST /device   use a player's code on this device: { key, code, create }
 //
 // Players send their moves, and the score comes from replaying them with the page's own
 // rules (rules.js). A score in the request is ignored.
@@ -11,6 +12,9 @@ import '../rules.js';
 const { RULES, replay } = globalThis.TetrisRules;
 const TOP = 6;                              // rows on the score list
 const MAX_NAME = 10;
+// What a device proves its names with: a player's code, or the longer key of the first version
+const CODE = /^[2-9A-HJ-KM-NP-Z]{12}$/;
+const KEY = /^[0-9a-f]{32}$/;
 const MAX_BODY = 1_000_000;                 // characters, hours of play
 const TICKET_LIFE = 24 * 3600 * 1000;
 const CLOCK_SLACK = 2000;                   // ms
@@ -31,6 +35,7 @@ const TABLES = [
         name_key TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL,
         score INTEGER NOT NULL, lines INTEGER NOT NULL, at INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS players_by_score ON players (score DESC, at)`,
+    `CREATE INDEX IF NOT EXISTS players_by_owner ON players (owner)`,
     // Tickets already used, so a game counts once
     `CREATE TABLE IF NOT EXISTS used (id TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -82,6 +87,31 @@ function readName(raw) {
     return nameKey === 'anonymous' ? { name: 'Anonymous', nameKey: null } : { name, nameKey };
 }
 
+// Only a hash of the code or key is stored
+async function ownerOf(key) {
+    if (typeof key !== 'string' || !(CODE.test(key) || KEY.test(key))) throw new Refused(400, 'key');
+    return hex(await crypto.subtle.digest('SHA-256', utf8(key)));
+}
+
+// Moves everything a device owns to a code. All devices with that code are then the same player.
+// create: the code is new. Otherwise it has to own a score already, which catches typing mistakes.
+async function useCode(request, db) {
+    const body = await request.text();
+    let sent;
+    try { sent = body.length < 1000 && JSON.parse(body); } catch { /* refused below */ }
+    if (!sent || !CODE.test(sent.code || '')) throw new Refused(400, 'code');
+    await prepare(db);
+    const from = await ownerOf(sent.key), to = await ownerOf(sent.code);
+    if (!sent.create && !await db.prepare(`SELECT owner FROM players WHERE owner = ? LIMIT 1`).bind(to).first()) throw new Refused(404, 'code');
+    if (from !== to) await db.batch([
+        db.prepare(`UPDATE OR IGNORE players SET name_key = ?, owner = ? WHERE name_key = ?`).bind(`anonymous ${to}`, to, `anonymous ${from}`),
+        db.prepare(`UPDATE players SET owner = ? WHERE owner = ? AND name_key NOT LIKE 'anonymous %'`).bind(to, from),
+    ]);
+    const best = await db.prepare(`SELECT name FROM players WHERE owner = ? AND name_key NOT LIKE 'anonymous %'
+        ORDER BY score DESC LIMIT 1`).bind(to).first();
+    return { name: best ? best.name : null };
+}
+
 // ─── SAVING A GAME ───────────────────────────────────────────────────────────
 async function saveGame(request, db) {
     const body = await request.text();
@@ -92,8 +122,7 @@ async function saveGame(request, db) {
     if (sent.rules !== RULES) throw new Refused(409, 'rules');      // an old copy of the page
 
     const { id, seed, age } = await readTicket(await prepare(db), sent.ticket);
-    if (!/^[0-9a-f]{32}$/.test(sent.key || '')) throw new Refused(400, 'key');
-    const owner = hex(await crypto.subtle.digest('SHA-256', utf8(sent.key)));
+    const owner = await ownerOf(sent.key);
     const { name, nameKey } = readName(sent.name);
     const row = nameKey ?? `anonymous ${owner}`;        // everyone may be Anonymous, once per device
 
@@ -139,6 +168,7 @@ export default {
             if (route === 'GET /scores') { await prepare(env.DB); return reply({ scores: await topScores(env.DB) }); }
             if (route === 'POST /game') return reply(await newTicket(await prepare(env.DB)));
             if (route === 'POST /scores') return reply(await saveGame(request, env.DB));
+            if (route === 'POST /device') return reply(await useCode(request, env.DB));
             return reply({ error: 'not found' }, 404);
         } catch (e) {
             if (e instanceof Refused) return reply({ error: e.message }, e.status);

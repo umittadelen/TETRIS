@@ -43,18 +43,53 @@ async function loadWorldScores() {
     displayHighScores();
 }
 
-// A name belongs to the device that used it first, and this key is how the server knows it
-function playerKey() {
-    let key = localStorage.getItem('tetrisPlayerKey');
-    if (!key) {
-        key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-        localStorage.setItem('tetrisPlayerKey', key);
+// Every player has a code, like K7QM-4XPA-9TRW, that proves a name is theirs. It is made here and
+// typed once on any other device they play on. Letters that look like numbers are left out.
+const CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const PLAYER_CODE = 'tetrisPlayerKey', NEW_CODE = 'tetrisNewCode';
+const isCode = text => /^[2-9A-HJ-KM-NP-Z]{12}$/.test(text);
+const showCode = code => code.match(/.{4}/g).join('-');
+const readCode = text => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+function makeCode() {
+    let code = '';
+    while (code.length < 12) {
+        const [n] = crypto.getRandomValues(new Uint8Array(1));
+        if (n < 248) code += CODE_LETTERS[n % 31];      // 248 = 8 * 31, so every letter is as likely
     }
-    return key;
+    return code;
+}
+
+// The first version kept a long hidden key instead. It is swapped for a code once, and the new
+// code is stored first, so a lost connection halfway can't lose the player's name.
+async function playerCode() {
+    const key = localStorage.getItem(PLAYER_CODE);
+    if (key && isCode(key)) return key;
+    if (!key) {
+        const code = makeCode();
+        localStorage.setItem(PLAYER_CODE, code);
+        return code;
+    }
+    if (!localStorage.getItem(NEW_CODE)) localStorage.setItem(NEW_CODE, makeCode());
+    const code = localStorage.getItem(NEW_CODE);
+    try { await askServer('/device', JSON.stringify({ key, code, create: true })); } catch { return key; }
+    localStorage.setItem(PLAYER_CODE, code);
+    localStorage.removeItem(NEW_CODE);
+    return code;
+}
+
+// Become the player this code belongs to. Fails with refused: 'code' when nobody has it.
+async function useCode(text) {
+    const code = readCode(text);
+    if (!isCode(code)) throw Object.assign(new Error('code'), { refused: 'code' });
+    const { name } = await askServer('/device', JSON.stringify({ key: await playerCode(), code }));
+    localStorage.setItem(PLAYER_CODE, code);
+    if (name) localStorage.setItem('tetrisPlayerName', name);
+    return name;
 }
 
 async function sendGame(entry) {
-    const result = await askServer('/scores', JSON.stringify({ ...entry, key: playerKey() }), 15000);
+    const result = await askServer('/scores', JSON.stringify({ ...entry, key: await playerCode() }), 15000);
     worldScores = result.scores;
     return result;
 }
@@ -71,5 +106,3 @@ async function sendWaiting() {
     if (localStorage.getItem(WAITING) === text) localStorage.removeItem(WAITING);
     displayHighScores();
 }
-
-window.addEventListener('online', () => { prepareTicket(); sendWaiting(); });

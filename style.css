@@ -304,7 +304,7 @@ canvas {
         1px 1px 0 #000;
 }
 
-#submit-name-btn {
+#submit-name-btn, #use-code-btn {
     margin-bottom: 0 !important;
 }
 
@@ -467,6 +467,8 @@ canvas {
 /* A full list can be taller than the window. Without "safe" the title gets cut off. */
 #overlay { justify-content: safe center; overflow-y: auto; }
 
+#new-highscore-entry > #code-entry { display: none; }
+
 #score-status {
     margin: 10px 0 0;
     font-size: calc(var(--px-small) * 10);
@@ -585,6 +587,10 @@ canvas {
     color: var(--text-dim);
     font-size: calc(var(--px-normal) * 10);
 }
+
+/* Wide enough for a whole code */
+#code-input, #other-code, #code-input::placeholder, #other-code::placeholder { font-size: calc(var(--px-small) * 10); letter-spacing: var(--px-small); }
+@media (min-width: 601px) { #code-input, #other-code { width: 215px; } }
 
 .submit-name-btn {
     padding: 9px 28px;
@@ -828,7 +834,7 @@ button, input { font-family: var(--UI-font); font-synthesis: none; }
 /* Windows smooths the sides of letters even when they sit exactly on the grid.
    text.js adds this filter there: every pixel becomes fully on or fully off. */
 .hard-text :is(.label, .panel-label, .sub, .txt, h1 span, h2, h3, .hs-rank, .hs-name, .hs-score, .hs-date, .num, #manage-scores-link,
-    #highscore-entry-label, #score-status, .confirm-text, p.keyboard-only, .help b, .help span, .controls-hint span, .mobile-mini-label,
+    #highscore-entry-label, #score-status, #my-code h2, #code, .confirm-text, p.keyboard-only, .help b, .help span, .controls-hint span, .mobile-mini-label,
     .page-title, #back, th, td.rank, td.name, td.score, #status, .empty) { filter: url(#hard-text); }
 #overlay .final-score .txt { color: var(--gold); }
 #overlay .final-score .txt.best { color: #fff; }

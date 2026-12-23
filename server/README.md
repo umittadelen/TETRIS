@@ -20,6 +20,13 @@ You only do this once.
    to `database_name`. Later updates then keep using the same database.
 8. Push again.
 
+## Names and codes
+
+A name belongs to the first player who saves a score with it. Every player has a code, shown under
+"my scores and code". Typing it on another device makes that device the same player, and it also
+brings a name back after the browser data was cleared. The database only keeps a hash of the code,
+so a lost code can't be looked up. Free the name instead, as below.
+
 ## Removing a score
 
 Open the database in the Cloudflare dashboard, go to Console and run this, with the name in small
