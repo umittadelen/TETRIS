@@ -41,7 +41,7 @@
         <h2>MY CODE</h2>
         <div id="code"></div>
         <button id="copy-code">COPY</button>
-        <div class="empty note">Type it once on your other devices to use your name there. Keep it private.</div>
+        <div class="empty note"><span class="line">Type it once on your other devices</span><span class="line">to use your name there.</span><span class="line">Keep it private.</span></div>
         <form id="code-form">
             <input type="text" id="other-code" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Other code" aria-label="Code from another device" class="player-name-input">
             <button>USE CODE</button>
@@ -52,7 +52,7 @@
         <thead><tr><th>#</th><th>NAME</th><th>SCORE</th><th></th></tr></thead>
         <tbody id="scores-body"></tbody>
     </table>
-    <div class="empty note">Scores saved on this device. World scores are not changed here.</div>
+    <div class="empty note"><span class="line">Scores saved on this device.</span><span class="line">World scores are not changed here.</span></div>
     <div id="status"></div>
     <button id="clear-all">CLEAR ALL SCORES</button>
 
@@ -75,7 +75,7 @@
             const tbody = document.getElementById('scores-body');
             tbody.innerHTML = '';
             if (scores.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="4" style="color:#5a5a8a;text-align:center;padding:20px;">No scores yet.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="4" style="color:#5a5a8a;text-align:center;padding:20px;"><span class="line">No scores yet.</span></td></tr>';
                 return;
             }
             scores.forEach((entry, i) => {
@@ -118,7 +118,15 @@
             document.getElementById('my-code').style.display = 'flex';
             snapText();
         }
-        const say = text => { document.getElementById('code-message').textContent = text; snapText(); };
+        const say = (...lines) => {
+            document.getElementById('code-message').replaceChildren(...lines.map(text => {
+                const line = document.createElement('span');
+                line.className = 'line';
+                line.textContent = text;
+                return line;
+            }));
+            snapText();
+        };
         document.getElementById('copy-code').addEventListener('click', async () => {
             try { await navigator.clipboard.writeText(document.getElementById('code').textContent); say('Copied.'); }
             catch { say('Select the code to copy it.'); }
@@ -132,8 +140,8 @@
                 const name = await useCode(box.value);
                 box.value = '';
                 await showMyCode();
-                say(name ? `Done. You are ${name} on this device too.` : 'Done.');
-            } catch (e) { say(e.refused ? 'Wrong code. It works after you save your first world score.' : 'No connection, try again.'); }
+                say(name ? `Done. You are ${name} here too.` : 'Done.');
+            } catch (e) { say(e.refused ? 'Wrong code.' : 'No connection, try again.', ...(e.refused ? ['A code works after its first', 'world score is saved.'] : [])); }
         });
         if (SCORE_SERVER) showMyCode();
     </script>

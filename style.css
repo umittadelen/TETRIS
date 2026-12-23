@@ -820,6 +820,9 @@ button, input { font-family: var(--UI-font); font-synthesis: none; }
 #overlay h1 span { white-space: pre; }
 @media (max-width: 600px) { #overlay h1.gameover { font-size: calc(var(--px-large) * 10); letter-spacing: calc(var(--px-large) * 1); } }
 
+/* Centred text of several lines needs one of these per line: each has to start on a whole pixel */
+.line { display: block; width: fit-content; margin: 0 auto; white-space: nowrap; }
+
 /* Set by text.js: puts text back on whole screen pixels */
 .nudged { position: relative; left: var(--nudge-x, 0); top: var(--nudge-y, 0); }
 .controls-hint span, .mobile-stat { display: inline-block; }
@@ -835,7 +838,7 @@ button, input { font-family: var(--UI-font); font-synthesis: none; }
    text.js adds this filter there: every pixel becomes fully on or fully off. */
 .hard-text :is(.label, .panel-label, .sub, .txt, h1 span, h2, h3, .hs-rank, .hs-name, .hs-score, .hs-date, .num, #manage-scores-link,
     #highscore-entry-label, #score-status, #my-code h2, #code, .confirm-text, p.keyboard-only, .help b, .help span, .controls-hint span, .mobile-mini-label,
-    .page-title, #back, th, td.rank, td.name, td.score, #status, .empty) { filter: url(#hard-text); }
+    .page-title, #back, th, td.rank, td.name, td.score, #status, .line) { filter: url(#hard-text); }
 #overlay .final-score .txt { color: var(--gold); }
 #overlay .final-score .txt.best { color: #fff; }
 

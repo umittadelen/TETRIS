@@ -19,9 +19,9 @@
 
     // Centring often puts text on half pixels: nudge it back on
     const BOXES = '#game-wrapper, .panel-box, button, input, #highscores-list, .final-score, .mobile-mini-box, table';
-    const TEXTS = '.panel-label, #overlay h1 span, .sub, .final-score, button, h1, h2, h3, .hs-rank, .hs-name, .hs-score, .hs-date, ' +
+    const TEXTS = '.panel-label, #overlay h1 span, .sub, .final-score > span, button, h1, h2, h3, .hs-rank, .hs-name, .hs-score, .hs-date, ' +
         '#manage-scores-link, #highscore-entry-label, #score-status, #my-code h2, #code, .confirm-text, .keyboard-only, .help b, .help span, .controls-hint span, ' +
-        '.mobile-mini-label, .mobile-stat, #highscores-list > li, th, td, #back, #status';
+        '.mobile-mini-label, .mobile-stat, #highscores-list > li, th, td, .line, #back, #status';
     const range = document.createRange();
 
     function snap(el, rect) {
