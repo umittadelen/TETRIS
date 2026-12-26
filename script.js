@@ -43,7 +43,7 @@ function playSound(file, volume = 1) {
 }
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
-const { COLS, SHAPES, NEXT_QUEUE_SIZE, CLEAR_TIME, SOFT_MIN, SOFT_MAX, MOVE, TO_COLUMN, SOFT, Game } = TetrisRules;   // rules.js
+const { START_LEVELS, COLS, SHAPES, NEXT_QUEUE_SIZE, CLEAR_TIME, SOFT_MIN, SOFT_MAX, MOVE, TO_COLUMN, SOFT, Game } = TetrisRules;   // rules.js
 const ROWS = hasTouch || window.innerWidth <= 600 ? 20 : 22;   // the standard 20 makes bigger blocks on phones
 
 // Block size, recomputed whenever the window changes
@@ -87,7 +87,7 @@ function measure() {
 }
 measure();
 
-// Colors matching Python version
+// Colours of the normal look
 const COLORS = [
     '#00ffff', // I - cyan
     '#0000ff', // J - blue
@@ -98,16 +98,15 @@ const COLORS = [
     '#00ff00', // Z - green
 ];
 
-// DAS/ARR (guideline: DAS 167ms, ARR 33ms)
-const DAS = 167;
-const ARR = 33;
+// A held key moves again after DAS ms, then every ARR ms
+const DAS = 167, ARR = 33;
 
 // ─── CANVAS SETUP ────────────────────────────────────────────────────────────
 const [ctx, hctx, nctx, mhctx, mnctx] = ['board-canvas', 'hold-canvas', 'next-canvas', 'm-hold-canvas', 'm-next-canvas']
     .map(id => $(id).getContext('2d'));
 const stack = document.createElement('canvas').getContext('2d');    // background and settled blocks
 
-// The small ones in the phone's bar
+// Hold and next in the phone's bar
 const M_MINI = snapPx(12), M_SIDE_W = 4 * M_MINI + 8, M_SIDE_H = 3 * M_MINI + 8;
 
 function sizeCanvas(context, w, h) {
@@ -131,6 +130,7 @@ function relayout() {
     measure();
     sizeCanvases();
     redraw();
+    drawRows(true);
 }
 let relayoutId = 0;
 window.addEventListener('resize', () => {
@@ -144,6 +144,7 @@ let lastTime, partMs = 0;  // time of the last frame, and the part of a millisec
 let messages = [];
 let gameRunning = false;
 let gamePaused = false;
+const playing = () => gameRunning && !gamePaused;
 let animFrame;
 let stackDirty = true;     // settled blocks changed, repaint the cached layer
 let lastFrameKey = '';     // what the last drawn frame looked like
@@ -153,22 +154,23 @@ let touchDrop = null;      // ms per row while a finger is dragging down
 let effects = {};
 const startEffect = (name, total, more) => { effects[name] = { time: 0, total, ...more }; };
 
-// Live rank target
-let rankTarget = null; // { score, name, rank }
-let rankBoard = [];    // the score list as it was when the game began
-let ticket = null;     // makes this game count for the world scores, see online.js
+let rankBoard = [];        // the score list as it was when the game began
+let rankTarget = null;     // the next player to pass: { score, name, rank }
+const rankAt = rank => rank ? { ...rankBoard[rank - 1], rank } : null;
+let ticket = null;         // makes this game count for the world scores, see online.js
 
 let highScores = loadScores();
 const bestScore = () => highScores.length ? highScores[0].score : 0;
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
+const shortDate = (ts, more) => new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...more });
 function timeAgo(ts) {
     const s = Math.floor((Date.now() - ts) / 1000);
     if (s < 60) return 'just now';
     const m = Math.floor(s / 60); if (m < 60) return m + 'm ago';
     const h = Math.floor(m / 60); if (h < 24) return h + 'h ago';
     const d = Math.floor(h / 24); if (d < 7) return d + 'd ago';
-    return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return shortDate(ts);
 }
 
 // The filled cells of a piece standing at x, y. part is which bit of an I piece it is:
@@ -269,14 +271,14 @@ function paintTile(context, size, idx, part, level) {
             context.drawImage(sheet, left + x, top + y, 1, 1, cuts[x], cuts[y], cuts[x + 1] - cuts[x], cuts[y + 1] - cuts[y]);
 }
 
-// Colours of the board itself
-let look;
+const styleBtns = document.querySelectorAll('.style-btn');     // on the main menu and the pause menu
+let look;       // colours of the board itself
 function applyStyle() {
     const board = style.board || (shades && shades[0]);
     look = shades
         ? { board, grid: shades[3] + '12', flash: board, glow: board, text: shades[3], outline: shades[0] }
         : { board: '#0a0a0a', grid: '#1c1c1c', flash: '#fff', glow: 'rgba(180,230,255,0.6)', text: '#fff', outline: '#000' };
-    $('style-btn').textContent = 'STYLE: ' + styleName;
+    for (const btn of styleBtns) btn.textContent = 'STYLE: ' + styleName;
     const image = new Image();
     image.onload = () => { if (image.src.endsWith(style.blocks)) { sheet = image; redraw(); } };
     image.src = style.blocks;
@@ -513,7 +515,7 @@ function gameLoop(ts) {
     game.advance(ms);
     if (!gameRunning) return;
 
-    // DAS/ARR
+    // Held keys
     if (!game.clearing) for (const key of ['ArrowLeft', 'ArrowRight']) {
         if (ts >= held[key]) { held[key] = ts + ARR; ACTIONS[key](); }
     }
@@ -522,12 +524,11 @@ function gameLoop(ts) {
     for (const m of messages) m.time += dt;
     messages = messages.filter(m => m.time < MESSAGE_TIME);
 
-    // Live rank target: check if we just passed someone
+    // Passed the next player on the score list
     if (rankTarget && game.score > rankTarget.score) {
         spawnMessage(`YOU PASSED ${rankTarget.name}!`);
         playSound('levelUp.mp3', 0.5);
-        const nextIdx = rankTarget.rank - 2;
-        rankTarget = nextIdx >= 0 ? { ...rankBoard[nextIdx], rank: nextIdx + 1 } : null;
+        rankTarget = rankAt(rankTarget.rank - 1);
     }
 
     // Skip drawing when nothing on the board has changed
@@ -557,9 +558,12 @@ function press(key) {
     ACTIONS[key]();
 }
 
-function askReset(on) {
-    $('confirm-panel').hidden = !on;
-    $('pause-main-btns').hidden = on;
+// Asks before doing something that ends the game. null closes the question.
+let onYes = null;
+function askFirst(action) {
+    onYes = action;
+    $('confirm-panel').hidden = !action;
+    $('pause-main-btns').hidden = !!action;
 }
 
 function togglePause() {
@@ -571,7 +575,7 @@ function togglePause() {
         cancelAnimationFrame(animFrame);
         bgMusic.pause();
     } else {
-        askReset(false);
+        askFirst(null);
         lastTime = null;
         bgMusic.play().catch(() => { });
         animFrame = requestAnimationFrame(gameLoop);
@@ -592,7 +596,7 @@ const keyName = e => { const key = e.key.length === 1 ? e.key.toLowerCase() : e.
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { togglePause(); e.preventDefault(); return; }
     const key = keyName(e);
-    if (!gameRunning || gamePaused || !(key in ACTIONS)) return;
+    if (!playing() || !(key in ACTIONS)) return;
     e.preventDefault();
     if (REPEATS.includes(key) ? !held[key] : !e.repeat) press(key);
 });
@@ -602,17 +606,37 @@ document.addEventListener('keyup', e => { delete held[keyName(e)]; });
 // The world's best when the score server answers, otherwise the ones on this device
 const shownScores = () => worldScores || highScores;
 
+// Thousands of players would be too much for the page, so only the rows around the
+// ones in view exist. Empty space above and below stands in for the others.
+const rowHeight = () => $('highscores-list').scrollHeight / shownScores().length || 1;
+let drawnFrom = 0;
+function drawRows(changed = false) {
+    const list = $('highscores-list'), scores = shownScores();
+    const from = Math.max(0, Math.floor(list.scrollTop / rowHeight() / 20) * 20 - 20);
+    if (from === drawnFrom && !changed) return;
+    drawnFrom = from;
+    const rows = scores.slice(from, from + 60).map(({ name, score, date }, i) => {
+        const rank = from + i + 1;
+        const row = make('li', 'highscore-item' + (rank === myRank ? ' mine' : '')), when = make('span', 'hs-date small', date ? timeAgo(date) : '');
+        row.dataset.rank = rank;
+        if (date) when.append(make('span', 'hs-full', shortDate(date, { year: '2-digit' })));
+        row.append(make('span', 'hs-rank small', rank + '.'), make('span', 'hs-name normal', name), make('span', 'hs-score normal gold-text', score), when);
+        return row;
+    });
+    list.style.setProperty('--above', from);
+    list.style.setProperty('--below', scores.length - from - rows.length);
+    showRows('highscores-list', rows);
+}
+$('highscores-list').addEventListener('scroll', () => drawRows());
+
 function displayHighScores() {
     $('highscores-title').textContent = worldScores ? 'WORLD SCORES' : 'HIGH SCORES';
     $('manage-scores-link').textContent = worldScores ? 'my scores and code' : 'manage scores';
-    const rows = shownScores().map(({ name, score, date }, i) => {
-        const row = make('li', 'highscore-item'), when = make('span', 'hs-date small', date ? timeAgo(date) : '');
-        if (date) when.append(make('span', 'hs-full', new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' })));
-        row.append(make('span', 'hs-rank small', i + 1 + '.'), make('span', 'hs-name normal', name), make('span', 'hs-score normal gold-text', score), when);
-        return row;
-    });
-    $('highscores-list').replaceChildren(...rows);
-    $('no-scores').hidden = rows.length > 0;
+    drawRows(true);
+    // Opens at the player's place, as the last of the six rows
+    const list = $('highscores-list');
+    list.scrollTop = Math.max(0, myRank - 6) * rowHeight();
+    drawRows();
 }
 
 function setTitle(text) {
@@ -624,7 +648,7 @@ function setTitle(text) {
 // The box to save a score takes the place of the start button
 function showEntry(on) {
     $('new-highscore-entry').hidden = !on;
-    $('start-btn').hidden = on;
+    $('start-btns').hidden = on;
 }
 function closeEntry() {
     showEntry(false);
@@ -637,15 +661,14 @@ function startGame() {
     $('overlay').hidden = $('pause-overlay').hidden = true;
     stackDirty = true; releaseInput();
     ticket = takeTicket();      // from the score server; without one the game only counts on this device
-    game = new Game({ rows: ROWS, seed: ticket ? ticket.seed : Math.floor(Math.random() * 2 ** 32), on: gameEvents });
+    game = new Game({ rows: ROWS, seed: ticket ? ticket.seed : Math.floor(Math.random() * 2 ** 32), startLevel, on: gameEvents });
     messages = [];
     lastTime = null; partMs = 0;
     gameRunning = true;
     gamePaused = false;
     effects = {};
-    rankTarget = null;
-    rankBoard = shownScores();
-    if (rankBoard.length) rankTarget = { ...rankBoard[rankBoard.length - 1], rank: rankBoard.length };
+    rankBoard = shownScores().slice(0, MAX_HIGH_SCORES);
+    rankTarget = rankAt(rankBoard.length);
     setScoreStatus('');
     game.start();
     renderHold();
@@ -655,27 +678,33 @@ function startGame() {
     animFrame = requestAnimationFrame(gameLoop);
 }
 
+// Stops the game and shows the main menu, with the box to save a score or without it
+function openMenu(title, startText, saving = false) {
+    gameRunning = gamePaused = false;
+    cancelAnimationFrame(animFrame);
+    bgMusic.pause();
+    showEntry(saving);
+    $('code-entry').hidden = true;
+    $('final-score').hidden = title === 'TETRIS';
+    setTitle(title);
+    $('start-btn').textContent = startText;
+    $('pause-overlay').hidden = true;
+    $('overlay').hidden = false;
+    displayHighScores();
+    loadWorldScores();      // only when the list is over an hour old
+}
+
 function endGame() {
     if (!gameRunning) return;
     const { score } = game;
-    gameRunning = false;
-    cancelAnimationFrame(animFrame);
-    bgMusic.pause();
-
     const best = bestScore(), name = $('player-name-input');
     const worthy = score > 0 && (highScores.length < MAX_HIGH_SCORES || score > highScores[highScores.length - 1].score);
-    showEntry(worthy);
-    $('code-entry').hidden = true;
     $('highscore-entry-label').textContent = score > best ? 'NEW HIGH SCORE!' : 'LEADERBOARD WORTHY!';
     name.value = localStorage.getItem('tetrisPlayerName') || '';
 
     const parts = [['Score:', 'gold-text'], [score], ['|', 'gold-text'], score > best ? ['New Best:'] : ['Best:', 'gold-text'], [Math.max(score, best)]];
     $('final-score').replaceChildren(...parts.map(([text, color = '']) => make('span', 'normal ' + color, text)));
-    $('final-score').hidden = false;
-    setTitle('GAME OVER');
-    $('start-btn').textContent = 'PLAY AGAIN';
-    $('overlay').hidden = false;
-    displayHighScores();
+    openMenu('GAME OVER', 'PLAY AGAIN', worthy);
 
     if (typeof gsap !== 'undefined') {
         gsap.fromTo('#overlay h1', { scale: 1.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(2)' });
@@ -689,9 +718,10 @@ function endGame() {
 }
 
 $('resume-btn').addEventListener('click', togglePause);
-$('new-game-btn').addEventListener('click', () => askReset(true));
-$('confirm-no').addEventListener('click', () => askReset(false));
-$('confirm-yes').addEventListener('click', () => { askReset(false); startGame(); });
+$('new-game-btn').addEventListener('click', () => askFirst(startGame));
+$('menu-btn').addEventListener('click', () => askFirst(() => openMenu('TETRIS', 'START GAME')));
+$('confirm-no').addEventListener('click', () => askFirst(null));
+$('confirm-yes').addEventListener('click', () => { onYes(); askFirst(null); });
 
 $('mute-btn').addEventListener('click', () => {
     bgMusic.muted = isMuted = !isMuted;
@@ -700,7 +730,17 @@ $('mute-btn').addEventListener('click', () => {
     $('mute-label').textContent = isMuted ? 'SOUND OFF' : 'SOUND ON';
 });
 
-$('style-btn').addEventListener('click', () => {
+// The level a new game starts on, counted from 0
+let startLevel;
+function setStartLevel(level) {
+    startLevel = level >= 0 ? level % START_LEVELS : 0;
+    localStorage.setItem('tetrisStartLevel', startLevel);
+    $('level-btn').textContent = 'LEVEL: ' + (startLevel + 1);
+}
+setStartLevel(parseInt(localStorage.getItem('tetrisStartLevel')));
+$('level-btn').addEventListener('click', () => setStartLevel(startLevel + 1));
+
+for (const btn of styleBtns) btn.addEventListener('click', () => {
     const names = Object.keys(STYLES);
     setStyle(names[(names.indexOf(styleName) + 1) % names.length]);
     applyStyle();
@@ -709,7 +749,7 @@ $('style-btn').addEventListener('click', () => {
 $('skip-save-btn').addEventListener('click', closeEntry);
 
 $('start-btn').addEventListener('click', async () => {
-    if (!nextTicket && ticketRequest) {
+    if (!nextTicket() && ticketRequest) {
         const waitingFor = game;
         await Promise.race([ticketRequest, new Promise(done => setTimeout(done, 1000))]);
         if (gameRunning || game !== waitingFor) return;     // clicked twice
@@ -726,11 +766,11 @@ async function addToWorldScores(name) {
     if (!ticket) { setScoreStatus('OFFLINE GAME, SAVED ON THIS DEVICE'); return name; }
     const played = game;
     const say = text => { if (game === played) setScoreStatus(text); };     // not over a newer game
-    const entry = { ticket: ticket.ticket, rules: ticket.rules, rows: game.rows, log: game.log, name };
+    const entry = { ticket: ticket.ticket, rules: ticket.rules, rows: game.rows, startLevel: game.startLevel, log: game.log, name };
     say('SENDING...');
     try {
-        const { name: saved, rank } = await sendGame(entry);
-        say(`YOU ARE NUMBER ${rank} IN THE WORLD`);
+        const saved = await sendGame(entry);
+        say(myRank ? `YOU ARE NUMBER ${myRank} IN THE WORLD` : 'ADDED TO THE WORLD SCORES');
         return name ? saved : name;
     } catch (e) {
         if (e.refused === 'taken') {
@@ -826,19 +866,17 @@ function setupBtn(id, key) {
     btn.addEventListener('pointerdown', e => {
         e.preventDefault();
         btn.classList.add('pressed');
-        if (gameRunning && !gamePaused) press(key);
+        if (playing()) press(key);
     });
     const up = () => { btn.classList.remove('pressed'); delete held[key]; };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, up);
     btn.addEventListener('contextmenu', e => e.preventDefault());
 }
-setupBtn('tb-left', 'ArrowLeft');
-setupBtn('tb-right', 'ArrowRight');
-setupBtn('tb-down', 'ArrowDown');
-setupBtn('tb-rotate', 'ArrowUp');
-setupBtn('tb-hard', ' ');
-setupBtn('tb-hold', 'Shift');
-setupBtn('m-hold', 'Shift');
+const BUTTONS = {
+    'tb-left': 'ArrowLeft', 'tb-right': 'ArrowRight', 'tb-down': 'ArrowDown', 'tb-rotate': 'ArrowUp',
+    'tb-hard': ' ', 'tb-hold': 'Shift', 'm-hold': 'Shift',
+};
+for (const id in BUTTONS) setupBtn(id, BUTTONS[id]);
 $('m-pause').addEventListener('click', togglePause);
 
 // ─── TOUCH GESTURES ──────────────────────────────────────────────────────────
@@ -850,9 +888,8 @@ const DROP_START = 36;          // px down before the fast drop starts
 const DROP_AFTER_MOVE = 52;     // the same while moving sideways, where a thumb drifts down by itself
 const DROP_PULL = 200;          // px further down for the fastest drop
 const NUDGE = 13;               // px up that counts as a rotate nudge
-// Distance in px, px per ms, longest time in ms. A hard drop can't be taken back, so it needs a clear flick. Hold is easier.
+// Distance in px, px per ms, longest time in ms. A hard drop can't be undone, so it needs a clearer flick than hold.
 const FLICK_DOWN = { far: 60, fast: 0.85, ms: 260 }, FLICK_UP = { far: 30, fast: 0.2, ms: 400 };
-
 const SLIP_MS = 80;             // sideways slips this soon before a pull down are undone
 
 let drag = null;
@@ -873,7 +910,7 @@ function undoSlip(x, y, step, pulled) {
 }
 
 document.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' || !gameRunning || gamePaused || e.target.closest('button, #m-hold')) return;
+    if (e.pointerType === 'mouse' || !playing() || e.target.closest('button, #m-hold')) return;
     if (drag) {
         drag.moved = true;      // lifting the first finger is no longer a tap
         rotatePiece();
@@ -891,7 +928,7 @@ document.addEventListener('pointerdown', e => {
 });
 
 document.addEventListener('pointermove', e => {
-    if (!drag || e.pointerId !== drag.id || !gameRunning || gamePaused) return;
+    if (!drag || e.pointerId !== drag.id || !playing()) return;
     const { clientX: x, clientY: y } = e;
     // New piece under the same finger: start over from here
     if (drag.piece !== game.piece) {
@@ -948,7 +985,7 @@ function endDrag(e) {
     const d = drag;
     drag = null;
     touchDrop = null;
-    if (e.type === 'pointercancel' || !gameRunning || gamePaused) return;
+    if (e.type === 'pointercancel' || !playing()) return;
     const time = e.timeStamp - d.startT;
     const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
     if (!d.moved && time < 350) { rotatePiece(); return; }
@@ -966,6 +1003,6 @@ document.addEventListener('pointercancel', endDrag);
 
 // Stop the page scrolling or zooming while playing
 document.body.addEventListener('touchmove', e => {
-    if (gameRunning && !gamePaused) e.preventDefault();
+    if (playing()) e.preventDefault();
 }, { passive: false });
 document.addEventListener('gesturestart', e => { if (gameRunning) e.preventDefault(); });

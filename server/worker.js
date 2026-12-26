@@ -1,8 +1,8 @@
 // World scores, running as a Cloudflare Worker with a D1 database.
 //
-//   GET  /scores   the best scores
+//   GET  /scores   every player: { at, all: [[name, score, date], ...] }, best first
 //   POST /game     a ticket for one game: its random seed, signed and dated
-//   POST /scores   a finished game: { ticket, rules, rows, log, name, key }
+//   POST /scores   a finished game: { ticket, rules, rows, startLevel, log, name, key }
 //   POST /device   use a player's code on this device: { key, code, create }
 //
 // Players send their moves, and the score comes from replaying them with the page's own
@@ -10,7 +10,7 @@
 import '../rules.js';
 
 const { RULES, replay } = globalThis.TetrisRules;
-const TOP = 6;                              // rows on the score list
+const LIST_LIFE = 3600 * 1000;             // ms before the score list is made again
 const MAX_NAME = 10;
 // What a device proves its names with: a player's code, or the longer key of the first version
 const CODE = /^[2-9A-HJ-KM-NP-Z]{12}$/;
@@ -57,8 +57,31 @@ const hex = data => [...new Uint8Array(data)].map(b => b.toString(16).padStart(2
 const bytes = text => Uint8Array.from(text.match(/../g) || [], h => parseInt(h, 16));
 const utf8 = text => new TextEncoder().encode(text);
 
-const topScores = async db =>
-    (await db.prepare(`SELECT name, score, at AS date FROM players ORDER BY score DESC, at LIMIT ?`).bind(TOP).all()).results;
+// The whole score list is made at most once an hour and kept as one text, so sending it reads a
+// single row. Browsers keep it for the rest of that hour. A row holds 2 MB, enough for 30,000 players.
+async function scoreList(db) {
+    const read = async () => (await db.prepare(`SELECT value FROM settings WHERE name = 'list'`).first())?.value;
+    const ageOf = text => Date.now() - parseInt(text.slice('{"at":'.length));
+    let text = await read();
+    if (!text || ageOf(text) >= LIST_LIFE) {
+        await db.prepare(`INSERT INTO settings
+            SELECT 'list', json_object('at', CAST(? AS INTEGER), 'all', json_group_array(json_array(name, score, at)))
+            FROM (SELECT name, score, at FROM players ORDER BY score DESC, at LIMIT 30000) WHERE true
+            ON CONFLICT (name) DO UPDATE SET value = excluded.value`).bind(Date.now()).run();
+        text = await read();
+    }
+    const left = Math.max(0, Math.ceil((LIST_LIFE - ageOf(text)) / 1000));
+    return new Response(text, { headers: { ...HEADERS, 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${left}` } });
+}
+
+async function readBody(request, max = 1000) {
+    const body = await request.text();
+    if (body.length > max) throw new Refused(413, 'size');
+    let sent = null;
+    try { sent = JSON.parse(body); } catch { /* refused below */ }
+    if (!sent || typeof sent !== 'object') throw new Refused(400, 'json');
+    return sent;
+}
 
 // ─── TICKETS ─────────────────────────────────────────────────────────────────
 async function newTicket(key) {
@@ -96,10 +119,8 @@ async function ownerOf(key) {
 // Moves everything a device owns to a code. All devices with that code are then the same player.
 // create: the code is new. Otherwise it has to own a score already, which catches typing mistakes.
 async function useCode(request, db) {
-    const body = await request.text();
-    let sent;
-    try { sent = body.length < 1000 && JSON.parse(body); } catch { /* refused below */ }
-    if (!sent || !CODE.test(sent.code || '')) throw new Refused(400, 'code');
+    const sent = await readBody(request);
+    if (!CODE.test(sent.code || '')) throw new Refused(400, 'code');
     await prepare(db);
     const from = await ownerOf(sent.key), to = await ownerOf(sent.code);
     if (!sent.create && !await db.prepare(`SELECT owner FROM players WHERE owner = ? LIMIT 1`).bind(to).first()) throw new Refused(404, 'code');
@@ -107,18 +128,14 @@ async function useCode(request, db) {
         db.prepare(`UPDATE OR IGNORE players SET name_key = ?, owner = ? WHERE name_key = ?`).bind(`anonymous ${to}`, to, `anonymous ${from}`),
         db.prepare(`UPDATE players SET owner = ? WHERE owner = ? AND name_key NOT LIKE 'anonymous %'`).bind(to, from),
     ]);
-    const best = await db.prepare(`SELECT name FROM players WHERE owner = ? AND name_key NOT LIKE 'anonymous %'
+    const best = await db.prepare(`SELECT name, score, at AS date FROM players WHERE owner = ? AND name_key NOT LIKE 'anonymous %'
         ORDER BY score DESC LIMIT 1`).bind(to).first();
-    return { name: best ? best.name : null };
+    return { name: best ? best.name : null, me: best };
 }
 
 // ─── SAVING A GAME ───────────────────────────────────────────────────────────
 async function saveGame(request, db) {
-    const body = await request.text();
-    if (body.length > MAX_BODY) throw new Refused(413, 'size');
-    let sent;
-    try { sent = JSON.parse(body); } catch { throw new Refused(400, 'json'); }
-    if (!sent || typeof sent !== 'object') throw new Refused(400, 'json');
+    const sent = await readBody(request, MAX_BODY);
     if (sent.rules !== RULES) throw new Refused(409, 'rules');      // an old copy of the page
 
     const { id, seed, age } = await readTicket(await prepare(db), sent.ticket);
@@ -135,7 +152,7 @@ async function saveGame(request, db) {
     if (taken && taken.owner !== owner) throw new Refused(409, 'taken');
 
     let game;
-    try { game = replay({ rows: sent.rows, seed, log: sent.log }); } catch { throw new Refused(422, 'replay'); }
+    try { game = replay({ ...sent, seed }); } catch { throw new Refused(422, 'replay'); }
     if (game.time > age + CLOCK_SLACK) throw new Refused(422, 'time');      // "played" faster than real time
     if (game.score <= 0) throw new Refused(422, 'zero');
 
@@ -154,10 +171,9 @@ async function saveGame(request, db) {
     }
     if (Math.random() < 0.02) await db.prepare(`DELETE FROM used WHERE at < ?`).bind(now - 2 * TICKET_LIFE).run();
 
-    const saved = await db.prepare(`SELECT name, owner, score FROM players WHERE name_key = ?`).bind(row).first();
+    const saved = await db.prepare(`SELECT name, owner, score, at AS date FROM players WHERE name_key = ?`).bind(row).first();
     if (!saved || saved.owner !== owner) throw new Refused(409, 'taken');
-    const { better } = await db.prepare(`SELECT COUNT(*) AS better FROM players WHERE score > ?`).bind(saved.score).first();
-    return { name: saved.name, score: game.score, best: saved.score, rank: better + 1, scores: await topScores(db) };
+    return { name: saved.name, score: game.score, best: saved.score, date: saved.date };
 }
 
 export default {
@@ -165,7 +181,7 @@ export default {
         const { pathname } = new URL(request.url);
         const route = `${request.method} ${pathname}`;
         try {
-            if (route === 'GET /scores') { await prepare(env.DB); return reply({ scores: await topScores(env.DB) }); }
+            if (route === 'GET /scores') { await prepare(env.DB); return await scoreList(env.DB); }
             if (route === 'POST /game') return reply(await newTicket(await prepare(env.DB)));
             if (route === 'POST /scores') return reply(await saveGame(request, env.DB));
             if (route === 'POST /device') return reply(await useCode(request, env.DB));

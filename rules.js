@@ -7,10 +7,9 @@ globalThis.TetrisRules = (() => {
     const RULES = 2;
     const COLS = 10;
 
-    // Pieces use SRS-standard bounding boxes so rotation centres are stable:
-    //   I → 4×4,  O → 3×3,  all others → 3×3
+    // Each piece turns around the middle of its box, as in the official rotation rules (SRS)
     const SHAPES = [
-        // I  (state-0: row 1 of 4-row box)
+        // I
         [[0, 0, 0, 0],
          [1, 1, 1, 1],
          [0, 0, 0, 0],
@@ -23,7 +22,7 @@ globalThis.TetrisRules = (() => {
         [[0, 0, 1],
          [1, 1, 1],
          [0, 0, 0]],
-        // O  (3×3 box, minos at cols 1-2 so at spawn x=3 they land on board cols 4-5)
+        // O, on the right so it starts in the middle of the board
         [[0, 1, 1],
          [0, 1, 1],
          [0, 0, 0]],
@@ -41,29 +40,30 @@ globalThis.TetrisRules = (() => {
          [0, 0, 0]],
     ];
 
-    // SRS kick tables: states: 0=spawn, 1=CW(R), 2=180, 3=CCW(L)
-    // dx=right positive, dy=down positive (canvas coords, wiki +y=up is negated)
+    // SRS kicks: when a turned piece doesn't fit, try it moved by [right, down] instead.
+    // '0>1' is a turn from upright to right. 2 is upside down and 3 is left.
     const KICKS_JLSTZ = {
-        '0>1': [[ 0,0],[-1, 0],[-1,-1],[0, 2],[-1, 2]],  // 0->R
-        '1>0': [[ 0,0],[ 1, 0],[ 1, 1],[0,-2],[ 1,-2]],  // R->0
-        '1>2': [[ 0,0],[ 1, 0],[ 1, 1],[0,-2],[ 1,-2]],  // R->2
-        '2>1': [[ 0,0],[-1, 0],[-1,-1],[0, 2],[-1, 2]],  // 2->R
-        '2>3': [[ 0,0],[ 1, 0],[ 1,-1],[0, 2],[ 1, 2]],  // 2->L
-        '3>2': [[ 0,0],[-1, 0],[-1, 1],[0,-2],[-1,-2]],  // L->2
-        '3>0': [[ 0,0],[-1, 0],[-1, 1],[0,-2],[-1,-2]],  // L->0
-        '0>3': [[ 0,0],[ 1, 0],[ 1,-1],[0, 2],[ 1, 2]],  // 0->L
+        '0>1': [[ 0,0],[-1, 0],[-1,-1],[0, 2],[-1, 2]],
+        '1>0': [[ 0,0],[ 1, 0],[ 1, 1],[0,-2],[ 1,-2]],
+        '1>2': [[ 0,0],[ 1, 0],[ 1, 1],[0,-2],[ 1,-2]],
+        '2>1': [[ 0,0],[-1, 0],[-1,-1],[0, 2],[-1, 2]],
+        '2>3': [[ 0,0],[ 1, 0],[ 1,-1],[0, 2],[ 1, 2]],
+        '3>2': [[ 0,0],[-1, 0],[-1, 1],[0,-2],[-1,-2]],
+        '3>0': [[ 0,0],[-1, 0],[-1, 1],[0,-2],[-1,-2]],
+        '0>3': [[ 0,0],[ 1, 0],[ 1,-1],[0, 2],[ 1, 2]],
     };
     const KICKS_I = {
-        '0>1': [[ 0,0],[-2, 0],[ 1, 0],[-2, 1],[ 1,-2]],  // 0->R
-        '1>0': [[ 0,0],[ 2, 0],[-1, 0],[ 2,-1],[-1, 2]],  // R->0
-        '1>2': [[ 0,0],[-1, 0],[ 2, 0],[-1,-2],[ 2, 1]],  // R->2
-        '2>1': [[ 0,0],[ 1, 0],[-2, 0],[ 1, 2],[-2,-1]],  // 2->R
-        '2>3': [[ 0,0],[ 2, 0],[-1, 0],[ 2,-1],[-1, 2]],  // 2->L
-        '3>2': [[ 0,0],[-2, 0],[ 1, 0],[-2, 1],[ 1,-2]],  // L->2
-        '3>0': [[ 0,0],[ 1, 0],[-2, 0],[ 1, 2],[-2,-1]],  // L->0
-        '0>3': [[ 0,0],[-1, 0],[ 2, 0],[-1,-2],[ 2, 1]],  // 0->L
+        '0>1': [[ 0,0],[-2, 0],[ 1, 0],[-2, 1],[ 1,-2]],
+        '1>0': [[ 0,0],[ 2, 0],[-1, 0],[ 2,-1],[-1, 2]],
+        '1>2': [[ 0,0],[-1, 0],[ 2, 0],[-1,-2],[ 2, 1]],
+        '2>1': [[ 0,0],[ 1, 0],[-2, 0],[ 1, 2],[-2,-1]],
+        '2>3': [[ 0,0],[ 2, 0],[-1, 0],[ 2,-1],[-1, 2]],
+        '3>2': [[ 0,0],[-2, 0],[ 1, 0],[-2, 1],[ 1,-2]],
+        '3>0': [[ 0,0],[ 1, 0],[-2, 0],[ 1, 2],[-2,-1]],
+        '0>3': [[ 0,0],[-1, 0],[ 2, 0],[-1,-2],[ 2, 1]],
     };
     const NEXT_QUEUE_SIZE = 3;
+    const START_LEVELS = 10;        // a player can start on any of the first ten
 
     // Fall speed for each level as on the original Game Boy, in frames per row,
     // turned into milliseconds at 60 frames a second
@@ -96,7 +96,7 @@ globalThis.TetrisRules = (() => {
 
     class Game {
         // on: functions to call when something happens ({ move, land, clear, ... })
-        constructor({ rows, seed, on = {} }) {
+        constructor({ rows, seed, startLevel = 0, on = {} }) {
             this.rows = rows;
             this.seed = seed;
             this.on = on;
@@ -108,7 +108,7 @@ globalThis.TetrisRules = (() => {
             this.heldIdx = null;
             this.canHold = true;
             this.score = 0;
-            this.level = 0;
+            this.level = this.startLevel = startLevel;
             this.linesCleared = 0;
             this.combo = -1;
             this.b2b = false;
@@ -391,7 +391,7 @@ globalThis.TetrisRules = (() => {
                 this.b2b = isDifficult;
                 this.combo++;
                 if (this.combo > 0) {
-                    points += 50 * this.combo;  // guideline combo bonus is flat (not level-scaled)
+                    points += 50 * this.combo;  // the same on every level
                     msg += ` COMBO x${this.combo}`;
                 }
             } else {
@@ -406,7 +406,7 @@ globalThis.TetrisRules = (() => {
             this.clearLeft = CLEAR_TIME;
             this.tell('clear', num, tspin);
             this.linesCleared += num;
-            const level = Math.floor(this.linesCleared / 10);
+            const level = Math.max(this.startLevel, Math.floor(this.linesCleared / 10));  // like the Game Boy
             if (level !== this.level) { this.level = level; this.tell('level'); }
             this.tell('stats');
             return true;
@@ -429,11 +429,12 @@ globalThis.TetrisRules = (() => {
 
     // Play a logged game again and return it. Throws if the log is not a complete game.
     const MAX_TIME = 6 * 3600 * 1000;
-    function replay({ rows, seed, log }) {
+    function replay({ rows, seed, log, startLevel = 0 }) {
         const whole = n => Number.isInteger(n) && n >= 0;
         if (rows !== 20 && rows !== 22) throw new Error('bad board');
         if (!Array.isArray(log) || log.length % 2) throw new Error('bad log');
-        const game = new Game({ rows, seed });
+        if (!whole(startLevel) || startLevel >= START_LEVELS) throw new Error('bad level');
+        const game = new Game({ rows, seed, startLevel });
         game.start();
         for (let i = 0; i < log.length; i += 2) {
             if (!whole(log[i]) || !whole(log[i + 1])) throw new Error('bad log');
@@ -448,5 +449,5 @@ globalThis.TetrisRules = (() => {
         return game;
     }
 
-    return { RULES, COLS, SHAPES, NEXT_QUEUE_SIZE, CLEAR_TIME, SOFT_MIN, SOFT_MAX, MOVE, TO_COLUMN, SOFT, Game, replay };
+    return { RULES, START_LEVELS, COLS, SHAPES, NEXT_QUEUE_SIZE, CLEAR_TIME, SOFT_MIN, SOFT_MAX, MOVE, TO_COLUMN, SOFT, Game, replay };
 })();

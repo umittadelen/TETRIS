@@ -7,6 +7,12 @@ function make(tag, className, text = '') {
     return el;
 }
 
+// Fills a score list, or shows that there are no scores
+function showRows(id, rows) {
+    $(id).replaceChildren(...rows);
+    $('no-scores').hidden = rows.length > 0;
+}
+
 // Keeps the pixel font sharp. A font pixel must cover a whole number of screen
 // pixels, and text must start exactly on one, whatever the display scaling is.
 (function () {
@@ -26,7 +32,7 @@ function make(tag, className, text = '') {
     }
 
     // Centring often puts text on half pixels: nudge it back on
-    const BOXES = '#game-wrapper, .box, button, input, .mobile-mini-box, table';
+    const BOXES = '#game-wrapper, .box, button, .field, .field input, .mobile-mini-box, table';
     const TEXTS = '.small, .normal:not(.rolling), .large, .line, .help > *, h1 > span, button, #highscores-list > li, td';
     const range = document.createRange();
 
@@ -40,7 +46,7 @@ function make(tag, className, text = '') {
             const old = parseFloat(el.style.getPropertyValue(prop)) || 0;
             let now = old + off;
             if (Math.abs(now) > 1) now %= 1 / dpr;      // never drift
-            now = Math.ceil(now * 64) / 64;             // browsers lay out in 1/64 px: land on, not just under
+            now = Math.ceil(now * 64) / 64;             // browsers lay out in 1/64 px, so round up
             if (now === old) continue;
             moved = true;
             el.style.setProperty(prop, now + 'px');

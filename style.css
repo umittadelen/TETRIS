@@ -121,19 +121,20 @@ a.small:hover { color: var(--text-bright); }
 .btn.dark { display: flex; align-items: center; gap: 7px; border: 2px solid var(--border); background: var(--btn-dark); color: var(--text-bright); }
 .btn.tight { margin: 0; padding: 8px 14px; }
 
-/* Text input, .code is wide enough for a whole code */
+/* The box around a text input, .code is wide enough for a whole code */
 .field {
     width: 180px;
     padding: 8px 10px;
     border: 2px solid var(--border-lit);
-    border-radius: 0;
-    outline: none;
     background: var(--panel-bg);
     color: var(--white);
+    cursor: text;
 }
-.field:focus { border-color: var(--gold); }
-.field::placeholder { color: var(--text-dim); }
-@media (min-width: 601px) { .field.code { width: 215px; } }
+/* Starts one font pixel before the text, or the edge of the first letter is cut off */
+.field input { display: block; width: calc(100% + var(--u)); margin: 0 0 0 calc(-1 * var(--u)); padding: 0; text-indent: var(--u); border: 0; outline: none; background: none; color: inherit; letter-spacing: inherit; }
+.field:focus-within { border-color: var(--gold); }
+.field ::placeholder { color: var(--text-dim); }
+@media (min-width: 601px) { .field.code { width: 220px; } }
 
 /* On-screen game button */
 .key {
@@ -245,7 +246,21 @@ body.has-touch .keyboard-only, body:not(.has-touch) .touch-only { display: none;
 
 /* ─── HIGH SCORES ────────────────────────────────────────── */
 #highscores-title { margin: 24px 0 10px; color: var(--text-dim); text-align: center; }
-#highscores-list { margin: 0 auto; width: min(440px, 100vw - 20px); list-style: none; }
+/* Six rows show, the rest scrolls. --above and --below count the rows that script.js left out. */
+#highscores-list {
+    --lines: 2;
+    --row: calc(var(--lines) * var(--px-small) * 15 + 13px);
+    margin: 0 auto;
+    width: min(440px, 100vw - 20px);
+    max-height: calc(6 * var(--row) + 4px);
+    overflow-y: auto;
+    overflow-anchor: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-lit) transparent;
+    list-style: none;
+}
+#highscores-list::before, #highscores-list::after { content: ''; display: block; height: calc(var(--above) * var(--row)); }
+#highscores-list::after { height: calc(var(--below) * var(--row)); }
 #manage-scores-link { display: block; margin-top: 8px; }
 #score-status { margin-top: 10px; text-align: center; }
 #no-scores { text-align: center; }
@@ -253,12 +268,13 @@ body.has-touch .keyboard-only, body:not(.has-touch) .touch-only { display: none;
 
 .highscore-item {
     display: grid;
-    grid-template-columns: 30px 1fr auto auto;
+    grid-template-columns: minmax(30px, auto) 1fr auto auto;
+    height: var(--row);
     padding: 6px 10px;
     border-bottom: 1px solid var(--border);
 }
 .highscore-item > span { display: flex; align-items: center; white-space: nowrap; }
-.hs-rank { letter-spacing: 0; }
+.hs-rank { letter-spacing: 0; padding-right: 8px; }
 .hs-name { color: var(--text-bright); overflow: hidden; padding-right: 10px; }
 .hs-score { padding: 0 8px 0 10px; }
 .highscore-item > .hs-date {
@@ -271,14 +287,15 @@ body.has-touch .keyboard-only, body:not(.has-touch) .touch-only { display: none;
     color: var(--text-mid);
     line-height: 1.5;
 }
-@media (max-width: 600px) { .hs-full { display: none; } }
+@media (max-width: 600px) { .hs-full { display: none; } #highscores-list { --lines: 1; } }
 
-/* The first three places have their own colour */
-.highscore-item:nth-child(1) { --rank: var(--gold); --rank-bg: rgba(240,192,64,0.22); }
-.highscore-item:nth-child(2) { --rank: #c8c8c8; --rank-bg: rgba(200,200,200,0.14); }
-.highscore-item:nth-child(3) { --rank: #e8843a; --rank-bg: rgba(220,100,30,0.18); }
-.highscore-item:nth-child(-n+3) { background: var(--rank-bg); border-left: 3px solid var(--rank); }
-.highscore-item:nth-child(-n+3) :is(.hs-rank, .hs-name) { color: var(--rank); }
+/* The first three places have their own colour, and so does the player */
+.highscore-item.mine { --rank: var(--white); --rank-bg: #23233c; }
+.highscore-item[data-rank="1"] { --rank: var(--gold); --rank-bg: #403622; }
+.highscore-item[data-rank="2"] { --rank: #c8c8c8; --rank-bg: #282832; }
+.highscore-item[data-rank="3"] { --rank: #e8843a; --rank-bg: #331e1b; }
+.highscore-item:is([data-rank="1"], [data-rank="2"], [data-rank="3"], .mine) { background: var(--rank-bg); border-left: 3px solid var(--rank); }
+.highscore-item:is([data-rank="1"], [data-rank="2"], [data-rank="3"], .mine) :is(.hs-rank, .hs-name) { color: var(--rank); }
 
 /* ─── PHONES ─────────────────────────────────────────────── */
 /* measure() in script.js sets .mobile, and with it .phone (upright, .bar-side when
@@ -356,7 +373,7 @@ body.bar-side .mobile-stat { display: flex; flex-direction: column; align-items:
 .screen, .phone-bar, .controls-hint { will-change: transform; }
 /* Windows smooths the sides of letters even when they sit exactly on the grid.
    text.js adds this filter there: every pixel becomes fully on or fully off. */
-.hard-text :is(.small:not(.mobile-stat), .normal:not(.rolling), .large, .label, .line, h1 span, td:not(:last-child)) { filter: url(#hard-text); }
+.hard-text :is(.small:not(.mobile-stat), .normal:not(.rolling), .large, .label, .line, h1 span, td:not(:last-child), .field input) { filter: url(#hard-text); }
 
 /* ─── STYLES FROM styles.js ──────────────────────────────── */
 /* Four shades: a dark page with light panels, and light menus with dark text */
@@ -394,7 +411,7 @@ body.bar-side .mobile-stat { display: flex; flex-direction: column; align-items:
 }
 .shaded :is(.mobile-stats, .mobile-mini-box, .controls-hint) { --text-dim: var(--page-text); --white: var(--page-text); }
 .shaded #overlay h1 span { color: var(--shade2); }
-.shaded .highscore-item { --rank: var(--bg); --rank-bg: none; }
+.shaded .highscore-item { --rank: var(--bg); --rank-bg: var(--panel-bg); }
 
 /* With black first: black boxes, bright lines and bright text, on any page background */
 .black { --line: var(--mid); --page-text: var(--bg); --bar: var(--light); background: var(--page); }

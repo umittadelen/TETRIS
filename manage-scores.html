@@ -37,7 +37,7 @@
         <button id="copy-code" class="btn tight">COPY</button>
         <div class="note small"><span class="line">Type it once on your other devices</span><span class="line">to use your name there.</span><span class="line">Keep it private.</span></div>
         <form id="code-form" class="row">
-            <input type="text" id="other-code" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Other code" aria-label="Code from another device" class="field code">
+            <label class="field code"><input type="text" id="other-code" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Other code" aria-label="Code from another device"></label>
             <button class="btn tight">USE CODE</button>
         </form>
         <div class="note small gold-text" id="code-message" role="status"></div>
@@ -65,8 +65,7 @@
                 row.append(make('td', '', i + 1 + '.'), make('td', '', entry.name), make('td', 'gold-text', entry.score), last);
                 return row;
             });
-            $('scores-body').replaceChildren(...rows);
-            $('no-scores').hidden = rows.length > 0;
+            showRows('scores-body', rows);
         }
         function change(scores, text) {
             saveScores(scores);

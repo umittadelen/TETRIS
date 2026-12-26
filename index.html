@@ -8,8 +8,8 @@
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 		<meta name="mobile-web-app-capable" content="yes">
 		<meta name="theme-color" content="#111111">
-		<meta name="description" content="Classic Tetris game – play in your browser on desktop or mobile">
-		<meta property="og:title" content="Tetris – All In Edition">
+		<meta name="description" content="Classic Tetris in your browser, on a computer or phone">
+		<meta property="og:title" content="Tetris: All In Edition">
 		<meta property="og:description" content="Classic Tetris game with touch controls. Play in your browser!">
 		<meta property="og:type" content="website">
 		<link rel="icon"
@@ -66,10 +66,16 @@
 			<h1><span>T</span><span>E</span><span>T</span><span>R</span><span>I</span><span>S</span></h1>
 			<div class="sub small caps">ALL IN EDITION</div>
 			<div id="final-score" class="final-score box" hidden></div>
-			<button id="start-btn" class="btn gold">START GAME</button>
+			<div id="start-btns" class="col">
+				<button id="start-btn" class="btn gold">START GAME</button>
+				<div class="row">
+					<button id="level-btn" class="btn dark tight">LEVEL: 1</button>
+					<button class="btn dark tight style-btn">STYLE: COLOR</button>
+				</div>
+			</div>
 
 			<!-- High Scores Display -->
-			<div id="highscores-display">
+			<div>
 				<h3 id="highscores-title" class="normal">HIGH SCORES</h3>
 				<ol id="highscores-list" class="box"></ol>
 				<p id="no-scores" class="small" hidden>No high scores yet!</p>
@@ -78,11 +84,11 @@
 				<div id="new-highscore-entry" class="col" hidden>
 					<p id="highscore-entry-label" class="small caps">NEW HIGH SCORE!</p>
 					<div class="row">
-						<input type="text" id="player-name-input" class="field" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="Your Name">
+						<label class="field"><input type="text" id="player-name-input" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="Your Name"></label>
 						<button id="submit-name-btn" class="btn">SUBMIT</button>
 					</div>
 					<div id="code-entry" class="row" hidden>
-						<input type="text" id="code-input" class="field code" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="Your code" aria-label="Your code">
+						<label class="field code"><input type="text" id="code-input" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="Your code" aria-label="Your code"></label>
 						<button id="use-code-btn" class="btn">USE CODE</button>
 					</div>
 					<button id="skip-save-btn" class="btn gold">PLAY AGAIN</button>
@@ -99,16 +105,17 @@
 					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path id="mute-icon-on" d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/><path id="mute-icon-off" d="m23 9-6 6M17 9l6 6" hidden/></svg>
 					<span class="label" id="mute-label">SOUND ON</span>
 				</button>
-				<button id="style-btn" class="btn dark">STYLE: COLOR</button>
+				<button id="style-btn" class="btn dark style-btn">STYLE: COLOR</button>
 				<button id="new-game-btn" class="btn">NEW GAME</button>
+				<button id="menu-btn" class="btn">MAIN MENU</button>
 			</div>
 
 			<!-- Confirmation panel -->
 			<div id="confirm-panel" hidden>
-				<p class="confirm-text small"><span class="line">Are you sure?</span><span class="line">This will reset the current game.</span></p>
+				<p class="confirm-text small"><span class="line">Are you sure?</span><span class="line">This will end the current game.</span></p>
 				<div class="row">
-					<button id="confirm-yes" class="btn red">YES, RESET</button>
-					<button id="confirm-no" class="btn dark">CANCEL</button>
+					<button id="confirm-yes" class="btn red">YES</button>
+					<button id="confirm-no" class="btn dark">NO</button>
 				</div>
 			</div>
 
@@ -130,7 +137,7 @@
 			</div>
 		</div>
 
-		<div class="controls-hint" id="desktop-controls-hint">
+		<div class="controls-hint">
 			<span class="small caps">Arrows Move | Up Rotate | Down Soft Drop | Space Hard Drop | C Hold | Esc Pause</span>
 		</div>
 
