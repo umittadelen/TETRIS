@@ -4,6 +4,7 @@
 //   POST /game     a ticket for one game: its random seed, signed and dated
 //   POST /scores   a finished game: { ticket, rules, rows, startLevel, log, name, key }
 //   POST /device   use a player's code on this device: { key, code, create }
+//   POST /name     change the player's name: { key, name }
 //
 // Players send their moves, and the score comes from replaying them with the page's own
 // rules (rules.js). A score in the request is ignored.
@@ -75,6 +76,7 @@ async function scoreList(db) {
 }
 
 async function readBody(request, max = 1000) {
+    if (request.headers.get('Content-Length') > max * 4) throw new Refused(413, 'size');     // bytes, up to 4 a character
     const body = await request.text();
     if (body.length > max) throw new Refused(413, 'size');
     let sent = null;
@@ -101,11 +103,14 @@ async function readTicket(key, ticket) {
 }
 
 // ─── NAMES ───────────────────────────────────────────────────────────────────
+// Names that look like someone else's: invisible letters, piles of accents, or a Russian or Greek
+// letter among Latin ones
+const FAKE = /\p{Default_Ignorable_Code_Point}|\p{M}{3}|\p{Script=Latin}.*[\p{Script=Cyrillic}\p{Script=Greek}]|[\p{Script=Cyrillic}\p{Script=Greek}].*\p{Script=Latin}/u;
 // Capitals, extra spaces and the dots on Turkish i's make no difference
 function readName(raw) {
     const name = String(raw ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
     if (!name) return { name: 'Anonymous', nameKey: null };
-    if (name.length > MAX_NAME || !/^[\p{L}\p{M}\p{N} _.\-!?]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name)) throw new Refused(400, 'name');
+    if (name.length > MAX_NAME || !/^[\p{L}\p{M}\p{N} _.\-!?]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || FAKE.test(name)) throw new Refused(400, 'name');
     const nameKey = name.toLowerCase().replace(/\u0307/g, '').replace(/ı/g, 'i');
     return nameKey === 'anonymous' ? { name: 'Anonymous', nameKey: null } : { name, nameKey };
 }
@@ -116,24 +121,61 @@ async function ownerOf(key) {
     return hex(await crypto.subtle.digest('SHA-256', utf8(key)));
 }
 
-// Moves everything a device owns to a code. All devices with that code are then the same player.
+// A player has one row. If they made more before that was a rule, only this one is still used.
+const anonymousKey = owner => `anonymous ${owner}`;
+const MY_KEY = `SELECT name_key FROM players WHERE owner = ?1 ORDER BY name_key = 'anonymous ' || owner, score DESC LIMIT 1`;
+const myRow = (db, owner) => db.prepare(`SELECT name_key, name, score, at AS date FROM players WHERE name_key = (${MY_KEY})`).bind(owner);
+const hasName = (row, owner) => !!row && row.name_key !== anonymousKey(owner);
+const setName = (db, row, nameKey, name) => db.prepare(`UPDATE players SET name_key = ?, name = ? WHERE name_key = ?`).bind(nameKey, name, row.name_key);
+
+// Saves a batch. Refused if another request took the name or used the ticket just before.
+async function save(db, statements) {
+    try { await db.batch(statements); } catch (e) {
+        if (!/UNIQUE/i.test(e.message)) throw e;
+        throw new Refused(409, /name_key/.test(e.message) ? 'taken' : 'used');
+    }
+}
+
+// Joins a device to a code. All devices with that code are then the same player, with the code's
+// name and the best score of both.
 // create: the code is new. Otherwise it has to own a score already, which catches typing mistakes.
 async function useCode(request, db) {
     const sent = await readBody(request);
     if (!CODE.test(sent.code || '')) throw new Refused(400, 'code');
     await prepare(db);
     const from = await ownerOf(sent.key), to = await ownerOf(sent.code);
-    if (!sent.create && !await db.prepare(`SELECT owner FROM players WHERE owner = ? LIMIT 1`).bind(to).first()) throw new Refused(404, 'code');
-    if (from !== to) await db.batch([
-        db.prepare(`UPDATE OR IGNORE players SET name_key = ?, owner = ? WHERE name_key = ?`).bind(`anonymous ${to}`, to, `anonymous ${from}`),
-        db.prepare(`UPDATE players SET owner = ? WHERE owner = ? AND name_key NOT LIKE 'anonymous %'`).bind(to, from),
-    ]);
-    const best = await db.prepare(`SELECT name, score, at AS date FROM players WHERE owner = ? AND name_key NOT LIKE 'anonymous %'
-        ORDER BY score DESC LIMIT 1`).bind(to).first();
-    return { name: best ? best.name : null, me: best };
+    const theirs = await myRow(db, to).first();
+    if (!sent.create && !theirs) throw new Refused(404, 'code');
+    if (from !== to && theirs) {
+        const mine = await myRow(db, from).first();
+        await save(db, [
+            db.prepare(`UPDATE players SET (score, lines, at) = (SELECT score, lines, at FROM players WHERE owner = ?1 ORDER BY score DESC LIMIT 1)
+                WHERE name_key = ?2 AND score < (SELECT MAX(score) FROM players WHERE owner = ?1)`).bind(from, theirs.name_key),
+            db.prepare(`DELETE FROM players WHERE owner = ?`).bind(from),
+            ...hasName(mine, from) && !hasName(theirs, to) ? [setName(db, theirs, mine.name_key, mine.name)] : [],
+        ]);
+    } else if (from !== to) await db.prepare(`UPDATE players SET owner = ?2, name_key = CASE name_key WHEN ?3 THEN ?4 ELSE name_key END
+        WHERE owner = ?1 AND NOT EXISTS (SELECT 1 FROM players WHERE owner = ?2)`).bind(from, to, anonymousKey(from), anonymousKey(to)).run();
+    return player(db, to);
 }
 
-// ─── SAVING A GAME ───────────────────────────────────────────────────────────
+// name is null while they are Anonymous
+async function player(db, owner) {
+    const row = await myRow(db, owner).first();
+    return { name: hasName(row, owner) ? row.name : null, me: row && { name: row.name, score: row.score, date: row.date } };
+}
+
+async function changeName(request, db) {
+    const sent = await readBody(request);
+    const { name, nameKey } = readName(sent.name);
+    if (!nameKey) throw new Refused(400, 'name');
+    await prepare(db);
+    const owner = await ownerOf(sent.key), row = await myRow(db, owner).first();
+    if (!row) throw new Refused(404, 'none');
+    await save(db, [setName(db, row, nameKey, name)]);
+    return player(db, owner);
+}
+
 async function saveGame(request, db) {
     const sent = await readBody(request, MAX_BODY);
     if (sent.rules !== RULES) throw new Refused(409, 'rules');      // an old copy of the page
@@ -141,15 +183,16 @@ async function saveGame(request, db) {
     const { id, seed, age } = await readTicket(await prepare(db), sent.ticket);
     const owner = await ownerOf(sent.key);
     const { name, nameKey } = readName(sent.name);
-    const row = nameKey ?? `anonymous ${owner}`;        // everyone may be Anonymous, once per device
 
-    // A name belongs to the device that used it first
-    const [taken, used] = (await db.batch([
-        db.prepare(`SELECT owner FROM players WHERE name_key = ?`).bind(row),
+    // A name belongs to the player who used it first, and a player with a name keeps it
+    const [mine, taken, used] = (await db.batch([
+        myRow(db, owner),
+        db.prepare(`SELECT name_key FROM players WHERE name_key = ?`).bind(nameKey),
         db.prepare(`SELECT id FROM used WHERE id = ?`).bind(id),
     ])).map(r => r.results[0]);
     if (used) throw new Refused(409, 'used');
-    if (taken && taken.owner !== owner) throw new Refused(409, 'taken');
+    const named = hasName(mine, owner);
+    if (taken && !named) throw new Refused(409, 'taken');
 
     let game;
     try { game = replay({ ...sent, seed }); } catch { throw new Refused(422, 'replay'); }
@@ -158,21 +201,17 @@ async function saveGame(request, db) {
 
     // One batch, so if another request already used this ticket, nothing is saved
     const now = Date.now();
-    try {
-        await db.batch([
-            db.prepare(`INSERT INTO used VALUES (?, ?)`).bind(id, now),
-            db.prepare(`INSERT INTO players VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT (name_key) DO UPDATE SET score = excluded.score, lines = excluded.lines, at = excluded.at
-                WHERE owner = excluded.owner AND score < excluded.score`).bind(row, name, owner, game.score, game.linesCleared, now),
-        ]);
-    } catch (e) {
-        if (/UNIQUE/i.test(e.message)) throw new Refused(409, 'used');
-        throw e;
-    }
+    await save(db, [
+        db.prepare(`INSERT INTO used VALUES (?, ?)`).bind(id, now),
+        ...mine && !named && nameKey ? [setName(db, mine, nameKey, name)] : [],     // no longer Anonymous
+        db.prepare(`INSERT INTO players SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM players WHERE owner = ?3)`)
+            .bind(nameKey ?? anonymousKey(owner), name, owner, game.score, game.linesCleared, now),
+        db.prepare(`UPDATE players SET score = ?2, lines = ?3, at = ?4 WHERE name_key = (${MY_KEY}) AND score < ?2`)
+            .bind(owner, game.score, game.linesCleared, now),
+    ]);
     if (Math.random() < 0.02) await db.prepare(`DELETE FROM used WHERE at < ?`).bind(now - 2 * TICKET_LIFE).run();
 
-    const saved = await db.prepare(`SELECT name, owner, score, at AS date FROM players WHERE name_key = ?`).bind(row).first();
-    if (!saved || saved.owner !== owner) throw new Refused(409, 'taken');
+    const saved = await myRow(db, owner).first();
     return { name: saved.name, score: game.score, best: saved.score, date: saved.date };
 }
 
@@ -184,6 +223,7 @@ export default {
             if (route === 'GET /scores') { await prepare(env.DB); return await scoreList(env.DB); }
             if (route === 'POST /game') return reply(await newTicket(await prepare(env.DB)));
             if (route === 'POST /scores') return reply(await saveGame(request, env.DB));
+            if (route === 'POST /name') return reply(await changeName(request, env.DB));
             if (route === 'POST /device') return reply(await useCode(request, env.DB));
             return reply({ error: 'not found' }, 404);
         } catch (e) {

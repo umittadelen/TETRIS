@@ -625,13 +625,13 @@ function drawRows(changed = false) {
     });
     list.style.setProperty('--above', from);
     list.style.setProperty('--below', scores.length - from - rows.length);
-    showRows('highscores-list', rows);
+    list.replaceChildren(...rows);
+    $('no-scores').hidden = rows.length > 0;
 }
 $('highscores-list').addEventListener('scroll', () => drawRows());
 
 function displayHighScores() {
     $('highscores-title').textContent = worldScores ? 'WORLD SCORES' : 'HIGH SCORES';
-    $('manage-scores-link').textContent = worldScores ? 'my scores and code' : 'manage scores';
     drawRows(true);
     // Opens at the player's place, as the last of the six rows
     const list = $('highscores-list');
@@ -700,7 +700,8 @@ function endGame() {
     const best = bestScore(), name = $('player-name-input');
     const worthy = score > 0 && (highScores.length < MAX_HIGH_SCORES || score > highScores[highScores.length - 1].score);
     $('highscore-entry-label').textContent = score > best ? 'NEW HIGH SCORE!' : 'LEADERBOARD WORTHY!';
-    name.value = localStorage.getItem('tetrisPlayerName') || '';
+    name.value = myName() || localStorage.getItem('tetrisPlayerName') || '';
+    name.readOnly = !!myName();     // one name per player, changed on the name and code page
 
     const parts = [['Score:', 'gold-text'], [score], ['|', 'gold-text'], score > best ? ['New Best:'] : ['Best:', 'gold-text'], [Math.max(score, best)]];
     $('final-score').replaceChildren(...parts.map(([text, color = '']) => make('span', 'normal ' + color, text)));
@@ -771,7 +772,7 @@ async function addToWorldScores(name) {
     try {
         const saved = await sendGame(entry);
         say(myRank ? `YOU ARE NUMBER ${myRank} IN THE WORLD` : 'ADDED TO THE WORLD SCORES');
-        return name ? saved : name;
+        return saved;
     } catch (e) {
         if (e.refused === 'taken') {
             say('NAME TAKEN. YOURS? USE YOUR CODE');
@@ -821,7 +822,7 @@ $('submit-name-btn').addEventListener('click', async () => {
     // Same player, whatever the capitals: keep the spelling already on the board, and the better score
     const known = highScores.find(s => s.name.toLowerCase() === playerName.toLowerCase());
     if (known) playerName = known.name;
-    if (typed) localStorage.setItem('tetrisPlayerName', playerName);
+    if (playerName !== 'Anonymous') localStorage.setItem('tetrisPlayerName', playerName);
     if (!known) highScores.push({ name: playerName, score, date: Date.now() });
     else if (score > known.score) Object.assign(known, { score, date: Date.now() });
     saveScores(highScores);

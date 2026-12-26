@@ -7,12 +7,6 @@ function make(tag, className, text = '') {
     return el;
 }
 
-// Fills a score list, or shows that there are no scores
-function showRows(id, rows) {
-    $(id).replaceChildren(...rows);
-    $('no-scores').hidden = rows.length > 0;
-}
-
 // Keeps the pixel font sharp. A font pixel must cover a whole number of screen
 // pixels, and text must start exactly on one, whatever the display scaling is.
 (function () {
@@ -32,8 +26,8 @@ function showRows(id, rows) {
     }
 
     // Centring often puts text on half pixels: nudge it back on
-    const BOXES = '#game-wrapper, .box, button, .field, .field input, .mobile-mini-box, table';
-    const TEXTS = '.small, .normal:not(.rolling), .large, .line, .help > *, h1 > span, button, #highscores-list > li, td';
+    const BOXES = '#game-wrapper, .box, button, .field, .field input, .mobile-mini-box';
+    const TEXTS = '.small, .normal:not(.rolling), .large, .line, .help > *, h1 > span, button, #highscores-list > li';
     const range = document.createRange();
 
     function snap(el, rect) {
@@ -94,7 +88,7 @@ function showRows(id, rows) {
         window.snapText();
         document.fonts.ready.then(window.snapText);
         // Screens opening, closing or finishing an animation
-        for (const el of document.querySelectorAll('#overlay, #pause-overlay, #scores-body'))
+        for (const el of document.querySelectorAll('#overlay, #pause-overlay'))
             new MutationObserver(window.snapText).observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] });
     });
 })();

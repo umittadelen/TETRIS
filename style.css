@@ -133,6 +133,7 @@ a.small:hover { color: var(--text-bright); }
 /* Starts one font pixel before the text, or the edge of the first letter is cut off */
 .field input { display: block; width: calc(100% + var(--u)); margin: 0 0 0 calc(-1 * var(--u)); padding: 0; text-indent: var(--u); border: 0; outline: none; background: none; color: inherit; letter-spacing: inherit; }
 .field:focus-within { border-color: var(--gold); }
+.field :read-only { color: var(--text-mid); cursor: default; }
 .field ::placeholder { color: var(--text-dim); }
 @media (min-width: 601px) { .field.code { width: 220px; } }
 
@@ -373,7 +374,7 @@ body.bar-side .mobile-stat { display: flex; flex-direction: column; align-items:
 .screen, .phone-bar, .controls-hint { will-change: transform; }
 /* Windows smooths the sides of letters even when they sit exactly on the grid.
    text.js adds this filter there: every pixel becomes fully on or fully off. */
-.hard-text :is(.small:not(.mobile-stat), .normal:not(.rolling), .large, .label, .line, h1 span, td:not(:last-child), .field input) { filter: url(#hard-text); }
+.hard-text :is(.small:not(.mobile-stat), .normal:not(.rolling), .large, .label, .line, h1 span, .field input) { filter: url(#hard-text); }
 
 /* ─── STYLES FROM styles.js ──────────────────────────────── */
 /* Four shades: a dark page with light panels, and light menus with dark text */

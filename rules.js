@@ -186,7 +186,9 @@ globalThis.TetrisRules = (() => {
                 }
                 if (this.soft && this.softTimer >= this.soft) {
                     this.softTimer -= this.soft;
-                    if (this.move(0, 1)) this.score += 1;
+                    // Only for new rows, or turning a piece up and dropping it again would give endless points
+                    const { lowest } = this;
+                    if (this.move(0, 1) && this.piece.y > lowest) this.score += 1;
                 }
                 if (this.locking && this.lockTimer >= LOCK_DELAY) {
                     this.stopLocking();
@@ -226,6 +228,7 @@ globalThis.TetrisRules = (() => {
         // Returns false when there is no room, which ends the game
         spawn(idx) {
             this.piece = { idx, shape: SHAPES[idx], x: Math.floor((COLS - SHAPES[idx][0].length) / 2), y: 0 };
+            this.lowest = 0;        // the lowest row this piece has reached
             this.lastActionRotation = false;
             this.pieceRotation = 0;
             this.lockResets = 0;
@@ -295,7 +298,7 @@ globalThis.TetrisRules = (() => {
                 piece.y += dy;
                 this.lastActionRotation = false;
                 if (dx !== 0) { this.tell('move'); this.delayLock(); }
-                if (dy > 0) { this.dropTimer = 0; this.stopLocking(); }
+                if (dy > 0) { this.dropTimer = 0; this.stopLocking(); this.lowest = Math.max(this.lowest, piece.y); }
                 return true;
             }
             if (dy > 0 && !this.locking) { this.locking = true; this.lockTimer = 0; }

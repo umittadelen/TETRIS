@@ -4,6 +4,11 @@ const SCORE_SERVER = /^(localhost|127\.|192\.168\.)/.test(location.hostname)
     ? location.origin       // for testing at home
     : 'https://tetris.umittadelen1277.workers.dev';
 
+// Saved data can be damaged. The game has to start anyway.
+function readSaved(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+
 // The scores kept on this device
 const MAX_HIGH_SCORES = 6;
 function loadScores() {
@@ -22,6 +27,15 @@ let worldScores = null;                 // every player, best first. null until 
 let listedAt = 0;                       // when the server made that list
 let myRank = 0;                         // the player's place on it, 0 for none
 const MY_SCORE = 'tetrisMyScore';       // their best world score, as the server confirmed it
+const getMe = () => readSaved(MY_SCORE);
+const myName = () => { const me = getMe(); return me && me.name !== 'Anonymous' ? me.name : ''; };
+const isSame = (a, b) => a.name === b.name && (a.name !== 'Anonymous' || a.date === b.date);
+// was: their names of the last hours, which a list made before the change still shows
+function setMe(me) {
+    const old = getMe(), was = (old?.was || []).filter(w => Date.now() - w.at < 2 * 3600 * 1000);
+    if (me && old && me.name !== old.name) was.push({ name: old.name, date: old.date, at: Date.now() });
+    localStorage.setItem(MY_SCORE, JSON.stringify(me && { ...me, was }));
+}
 let ticketRequest = null;
 
 async function askServer(path, body, timeout = 8000) {
@@ -39,7 +53,7 @@ async function askServer(path, body, timeout = 8000) {
 // Fetched before it is needed so the game can start right away, and kept until a game uses it.
 const NEXT_TICKET = 'tetrisTicket';
 function nextTicket() {
-    const t = JSON.parse(localStorage.getItem(NEXT_TICKET));
+    const t = readSaved(NEXT_TICKET);
     return t && t.rules === TetrisRules.RULES && Date.now() - t.at < TICKET_FRESH ? t : null;
 }
 function prepareTicket() {
@@ -65,21 +79,23 @@ async function loadWorldScores() {
         worldScores = all.map(([name, score, date]) => ({ name, score, date }));
         listedAt = at;
     } catch { return; }
-    placeMe();
-    displayHighScores();
-    if (localStorage.getItem(MY_SCORE) !== null || !localStorage.getItem(PLAYER_CODE)) return;
-    // Played before scores were remembered here: ask once
-    try { await useCode(await playerCode()); } catch (e) { if (e.refused) localStorage.setItem(MY_SCORE, 'null'); }
+    // Not on a list that should have them: another device changed the name, or this one played
+    // before scores were remembered here. Ask the server.
+    const me = getMe();
+    if (localStorage.getItem(PLAYER_CODE) && (me ? me.date < listedAt && !worldScores.some(s => isSame(s, me)) : localStorage.getItem(MY_SCORE) !== 'null'))
+        try { await useCode(await playerCode()); } catch (e) { if (e.refused) setMe(null); }
     placeMe();
     displayHighScores();
 }
 
 // Finds the player on the list, and moves them up if their score is newer than the list
 function placeMe() {
-    const me = JSON.parse(localStorage.getItem(MY_SCORE));
+    const me = getMe();
     myRank = 0;
     if (!worldScores || !me) return;
-    let i = worldScores.findIndex(s => s.name === me.name && (s.name !== 'Anonymous' || s.date === me.date));
+    const old = (me.was || []).filter(w => listedAt < w.at && w.name !== me.name);
+    if (old.length) worldScores = worldScores.filter(s => !old.some(w => isSame(s, w)));
+    let i = worldScores.findIndex(s => isSame(s, me));
     if (i < 0 || worldScores[i].score < me.score) {
         if (i >= 0) worldScores.splice(i, 1);
         i = worldScores.findIndex(s => s.score < me.score);
@@ -130,15 +146,24 @@ async function useCode(text) {
     if (!isCode(code)) throw Object.assign(new Error('code'), { refused: 'code' });
     const { name, me } = await askServer('/device', JSON.stringify({ key: await playerCode(), code }));
     localStorage.setItem(PLAYER_CODE, code);
-    localStorage.setItem(MY_SCORE, JSON.stringify(me));
+    setMe(me);
     if (name) localStorage.setItem('tetrisPlayerName', name);
+    return name;
+}
+
+// Changes it on the world list and in the scores kept on this device
+async function changeName(text) {
+    const old = myName(), { name, me } = await askServer('/name', JSON.stringify({ key: await playerCode(), name: text }));
+    setMe(me);
+    localStorage.setItem('tetrisPlayerName', name);
+    saveScores(loadScores().map(s => s.name === old ? { ...s, name } : s));
     return name;
 }
 
 // Returns the name it was saved under
 async function sendGame(entry) {
     const { name, best, date } = await askServer('/scores', JSON.stringify({ ...entry, key: await playerCode() }), 15000);
-    localStorage.setItem(MY_SCORE, JSON.stringify({ name, score: best, date }));
+    setMe({ name, score: best, date });
     placeMe();
     return name;
 }

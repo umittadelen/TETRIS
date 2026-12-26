@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Manage Scores</title>
+    <title>Name and Code</title>
     <link rel="stylesheet" href="style.css">
     <script src="text.js"></script>
     <script src="online.js"></script>
@@ -12,74 +12,38 @@
         /* The pieces come from style.css, this only places them */
         body.screen { justify-content: flex-start; padding: 40px 10px; color: var(--text-bright); }
         h1 { margin-bottom: 24px; }
-        table { border-collapse: collapse; }
-        table, #my-code { width: min(460px, 100%); }
-        th, td { padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: left; }
-        th { padding-block: 6px; }
-        td { font-size: calc(var(--px-normal) * 10); }
-        td:last-child { text-align: right; }
-        td:nth-child(3) { border-right: 1px solid var(--border); }
-        #clear-all, #status, .note { margin-top: 20px; }
-        #status { min-height: 16px; }
-        #my-code { gap: 12px; margin-bottom: 32px; padding: 16px; }
-        #my-code .note { margin: 0; line-height: 1.6; }
+        #my-code { gap: 12px; width: min(460px, 100%); padding: 16px; }
+        .note { line-height: 1.6; }
         #code { user-select: all; -webkit-user-select: all; }
-        #code-form { flex-wrap: wrap; justify-content: center; }
+        #my-code form { flex-wrap: wrap; justify-content: center; }
         #back { margin-bottom: 32px; }
     </style>
 </head>
 <body class="screen">
     <a href="index.html" id="back" class="small caps">Back to game</a>
-    <h1 class="normal gold-text">SCOREBOARD MANAGER</h1>
+    <h1 class="normal gold-text">NAME AND CODE</h1>
     <div id="my-code" class="box col" hidden>
-        <h2 class="small">MY CODE</h2>
+        <h2 class="small">NAME</h2>
+        <form id="name-form" class="row">
+            <label class="field"><input type="text" id="my-name" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your Name" aria-label="Your name"></label>
+            <button class="btn tight">CHANGE</button>
+        </form>
+        <h2 class="small">CODE</h2>
         <div id="code" class="normal gold-text"></div>
         <button id="copy-code" class="btn tight">COPY</button>
         <div class="note small"><span class="line">Type it once on your other devices</span><span class="line">to use your name there.</span><span class="line">Keep it private.</span></div>
         <form id="code-form" class="row">
-            <label class="field code"><input type="text" id="other-code" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Other code" aria-label="Code from another device"></label>
+            <label class="field code"><input type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Other code" aria-label="Code from another device"></label>
             <button class="btn tight">USE CODE</button>
         </form>
         <div class="note small gold-text" id="code-message" role="status"></div>
     </div>
-    <table>
-        <thead><tr><th class="small">#</th><th class="small">NAME</th><th class="small">SCORE</th><th></th></tr></thead>
-        <tbody id="scores-body"></tbody>
-    </table>
-    <p id="no-scores" class="note small" hidden>No scores yet.</p>
-    <div class="note small"><span class="line">Scores saved on this device.</span><span class="line">World scores are not changed here.</span></div>
-    <div id="status" class="small gold-text"></div>
-    <button id="clear-all" class="btn red tight">CLEAR ALL SCORES</button>
-
     <script>
-        function render() {
-            const rows = loadScores().map((entry, i) => {
-                const row = document.createElement('tr'), last = document.createElement('td');
-                const del = make('button', 'btn red tight', 'DELETE');
-                del.addEventListener('click', () => {
-                    const scores = loadScores();
-                    scores.splice(i, 1);
-                    change(scores, `Deleted: ${entry.name} (${entry.score})`);
-                });
-                last.append(del);
-                row.append(make('td', '', i + 1 + '.'), make('td', '', entry.name), make('td', 'gold-text', entry.score), last);
-                return row;
-            });
-            showRows('scores-body', rows);
-        }
-        function change(scores, text) {
-            saveScores(scores);
-            $('status').textContent = text;
-            render();
-        }
-        $('clear-all').addEventListener('click', () => { if (confirm('Delete ALL scores?')) change([], 'All scores cleared.'); });
-        render();
-
         // The code that lets the player's other devices use their name
         async function showMyCode() {
             const code = await playerCode();
-            if (!isCode(code)) return;      // the server can't be reached yet
-            $('code').textContent = showCode(code);
+            $('code').textContent = isCode(code) ? showCode(code) : 'NO CONNECTION';
+            $('my-name').value = myName();
             $('my-code').hidden = false;
             snapText();
         }
@@ -91,18 +55,25 @@
             try { await navigator.clipboard.writeText($('code').textContent); say('Copied.'); }
             catch { say('Select the code to copy it.'); }
         });
-        $('code-form').addEventListener('submit', async e => {
-            e.preventDefault();
-            const box = $('other-code');
-            if (!box.value.trim()) return;
-            say('Checking...');
-            try {
-                const name = await useCode(box.value);
-                box.value = '';
-                await showMyCode();
-                say(name ? `Done. You are ${name} here too.` : 'Done.');
-            } catch (e) { say(e.refused ? 'Wrong code.' : 'No connection, try again.', ...(e.refused ? ['A code works after its first', 'world score is saved.'] : [])); }
-        });
+        // Both boxes work the same way: send the text, then say how it went
+        function onSend(form, action, done, problems) {
+            $(form).addEventListener('submit', async e => {
+                e.preventDefault();
+                const box = e.target.querySelector('input');
+                if (!box.value.trim()) return;
+                say('Checking...');
+                try {
+                    const name = await action(box.value);
+                    box.value = '';
+                    await showMyCode();
+                    say(done(name));
+                } catch (e) { say(...e.refused ? problems[e.refused] || ['That did not work.'] : ['No connection, try again.']); }
+            });
+        }
+        onSend('code-form', useCode, name => name ? `Done. You are ${name} here too.` : 'Done.',
+            { code: ['Wrong code.', 'A code works after its first', 'world score is saved.'] });
+        onSend('name-form', changeName, name => `Done. You are ${name} now.`,
+            { taken: ['Name taken.'], name: ['Use letters and numbers.'], none: ['Save a world score first.'] });
         if (SCORE_SERVER) showMyCode();
     </script>
 </body>
