@@ -1,0 +1,4 @@
+# Only for testing and notes, the game does not need them
+server/local.mjs
+server/test.mjs
+server/README.md

@@ -3,7 +3,7 @@
 const hasTouch = matchMedia('(pointer: coarse)').matches ||
     (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 600);
 document.body.classList.toggle('has-touch', hasTouch);
-const bgMusic = document.getElementById('bg-music');
+const bgMusic = $('bg-music');
 bgMusic.volume = 0.4;
 let isMuted = false;
 
@@ -17,29 +17,26 @@ function unlockAudio() {
     if (!Ctx) return;
     _audioCtx = new Ctx();
     for (const file of ['move.mp3', 'levelUp.mp3', 'drop.wav', 'land.wav', 'lines.wav', 'fourLines.wav']) {
-        const src = `./sounds/${file}`;
-        fetch(src).then(r => r.arrayBuffer())
+        fetch('sounds/' + file).then(r => r.arrayBuffer())
             .then(data => new Promise((ok, fail) => _audioCtx.decodeAudioData(data, ok, fail)))
-            .then(buffer => { _buffers[src] = buffer; })
+            .then(buffer => { _buffers[file] = buffer; })
             .catch(() => {});
     }
 }
-document.addEventListener('pointerdown', unlockAudio, true);
-document.addEventListener('pointerup', unlockAudio, true);     // touch only counts once the finger lifts
-document.addEventListener('keydown', unlockAudio, true);
+for (const type of ['pointerdown', 'pointerup', 'keydown'])      // touch only counts once the finger lifts
+    document.addEventListener(type, unlockAudio, true);
 
-function playSound(src, volume = 1.0) {
+function playSound(file, volume = 1) {
     if (isMuted) return;
-    if (_buffers[src]) {
+    if (_buffers[file]) {
         const node = _audioCtx.createBufferSource(), gain = _audioCtx.createGain();
-        node.buffer = _buffers[src];
+        node.buffer = _buffers[file];
         gain.gain.value = volume;
         node.connect(gain).connect(_audioCtx.destination);
         node.start();
         return;
     }
-    if (!_audioPool[src]) _audioPool[src] = new Audio(src);
-    const a = _audioPool[src];
+    const a = _audioPool[file] ??= new Audio('sounds/' + file);
     a.volume = volume;
     a.currentTime = 0;
     a.play().catch(() => {});
@@ -65,7 +62,7 @@ function measure() {
     if (phone) {
         // Bars above and below the board. On short screens (browser toolbars showing)
         // the top one moves beside the board, wherever that gives bigger blocks.
-        const pad = (id, side) => parseFloat(getComputedStyle(document.getElementById(id))[side]) || 0;
+        const pad = (id, side) => parseFloat(getComputedStyle($(id))[side]) || 0;
         const frame = 14, safeTop = pad('mobile-top-bar', 'paddingTop');
         const bottom = 60 + pad('mobile-controls', 'paddingBottom');
         const above = fit(w - frame - 2, h - frame - bottom - safeTop - 72);
@@ -80,7 +77,9 @@ function measure() {
         document.body.classList.remove('bar-side');
         size = fit(w * (mobile ? 0.95 : 1) - (mobile ? 14 : 40), h - (sideways ? 22 : 76));
     }
+    document.body.classList.toggle('mobile', mobile);
     document.body.classList.toggle('phone', phone);
+    document.body.classList.toggle('sideways', sideways);
     BLOCK = Math.max(8, Math.floor(size * DPR) / DPR);
     MINI = Math.max(16, snapPx(BLOCK * 0.75));
     SIDE_W = 4 * MINI + 10;
@@ -104,48 +103,34 @@ const DAS = 167;
 const ARR = 33;
 
 // ─── CANVAS SETUP ────────────────────────────────────────────────────────────
-function setupCanvas(canvas, cssW, cssH) {
-    canvas.width  = Math.round(cssW * DPR);
-    canvas.height = Math.round(cssH * DPR);
-    canvas.style.width  = cssW + 'px';
-    canvas.style.height = cssH + 'px';
-    const context = canvas.getContext('2d');
+const [ctx, hctx, nctx, mhctx, mnctx] = ['board-canvas', 'hold-canvas', 'next-canvas', 'm-hold-canvas', 'm-next-canvas']
+    .map(id => $(id).getContext('2d'));
+const stack = document.createElement('canvas').getContext('2d');    // background and settled blocks
+
+// The small ones in the phone's bar
+const M_MINI = snapPx(12), M_SIDE_W = 4 * M_MINI + 8, M_SIDE_H = 3 * M_MINI + 8;
+
+function sizeCanvas(context, w, h) {
+    const { canvas } = context;
+    canvas.width = Math.round(w * DPR);
+    canvas.height = Math.round(h * DPR);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
     context.scale(DPR, DPR);
-    return context;
 }
-
-const boardCanvas = document.getElementById('board-canvas');
-const ctx = setupCanvas(boardCanvas, COLS * BLOCK, ROWS * BLOCK);
-
-const holdCanvas = document.getElementById('hold-canvas');
-const hctx = setupCanvas(holdCanvas, SIDE_W, SIDE_H);
-
-const nextCanvas = document.getElementById('next-canvas');
-const nctx = setupCanvas(nextCanvas, SIDE_W, NEXT_QUEUE_SIZE * SIDE_H);
-
-// Mobile mini canvases for hold/next
-const M_MINI = snapPx(12);
-const M_SIDE_W = 4 * M_MINI + 8;
-const M_SIDE_H = 3 * M_MINI + 8;
-
-const mHoldCanvas = document.getElementById('m-hold-canvas');
-const mhctx = mHoldCanvas ? setupCanvas(mHoldCanvas, M_SIDE_W, M_SIDE_H) : null;
-
-const mNextCanvas = document.getElementById('m-next-canvas');
-const mnctx = mNextCanvas ? setupCanvas(mNextCanvas, M_SIDE_W, M_SIDE_H) : null;
+function sizeCanvases() {
+    sizeCanvas(ctx, COLS * BLOCK, ROWS * BLOCK);
+    sizeCanvas(hctx, SIDE_W, SIDE_H);
+    sizeCanvas(nctx, SIDE_W, NEXT_QUEUE_SIZE * SIDE_H);
+    sizeCanvas(mhctx, M_SIDE_W, M_SIDE_H);
+    sizeCanvas(mnctx, M_SIDE_W, M_SIDE_H);
+}
+sizeCanvases();
 
 function relayout() {
     measure();
-    spriteCache.clear();
-    setupCanvas(boardCanvas, COLS * BLOCK, ROWS * BLOCK);
-    setupCanvas(holdCanvas, SIDE_W, SIDE_H);
-    setupCanvas(nextCanvas, SIDE_W, NEXT_QUEUE_SIZE * SIDE_H);
-    if (mHoldCanvas) setupCanvas(mHoldCanvas, M_SIDE_W, M_SIDE_H);
-    if (mNextCanvas) setupCanvas(mNextCanvas, M_SIDE_W, M_SIDE_H);
-    for (const m of messages) m.x = COLS * BLOCK / 2;
-    stackDirty = true;
-    if (game) { renderNext(); renderHold(); }
-    render();
+    sizeCanvases();
+    redraw();
 }
 let relayoutId = 0;
 window.addEventListener('resize', () => {
@@ -164,32 +149,17 @@ let stackDirty = true;     // settled blocks changed, repaint the cached layer
 let lastFrameKey = '';     // what the last drawn frame looked like
 let touchDrop = null;      // ms per row while a finger is dragging down
 
-// Board shake
-let shakeTimer = 0, shakeAmt = 0, shakeX = 0, shakeY = 0;
-
-// Hard drop trail & lock flash
-let hardDropTrail = null;
-let lockFlash = null; // { cells, timer, total }
-let levelUpFlash = null; // { timer, total }
-
-// Piece enter animation
-let pieceEnterAnim = 0; // ms remaining
+// Short animations on the board by name: { time, total, ... }
+let effects = {};
+const startEffect = (name, total, more) => { effects[name] = { time: 0, total, ...more }; };
 
 // Live rank target
 let rankTarget = null; // { score, name, rank }
 let rankBoard = [];    // the score list as it was when the game began
 let ticket = null;     // makes this game count for the world scores, see online.js
 
-// High score (single best score for the "Best" display)
-let highScore = parseInt(localStorage.getItem('tetrisHigh') || '0');
-
-let highScores = [];
-const MAX_HIGH_SCORES = 6;
-
-const keys = {};
-const keyHeld = { ArrowLeft: false, ArrowRight: false, ArrowDown: false, a: false, d: false, s: false };
-const keyPress = { ArrowLeft: 0, ArrowRight: 0, ArrowDown: 0, a: 0, d: 0, s: 0 };
-const keyRepeat = { ArrowLeft: 0, ArrowRight: 0, ArrowDown: 0, a: 0, d: 0, s: 0 };
+let highScores = loadScores();
+const bestScore = () => highScores.length ? highScores[0].score : 0;
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 function timeAgo(ts) {
@@ -199,6 +169,16 @@ function timeAgo(ts) {
     const h = Math.floor(m / 60); if (h < 24) return h + 'h ago';
     const d = Math.floor(h / 24); if (d < 7) return d + 'd ago';
     return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+// The filled cells of a piece standing at x, y. part is which bit of an I piece it is:
+// 0-3 from the left, or 4-7 from the top when upright.
+function cellsOf(shape, x = 0, y = 0) {
+    const cells = [];
+    shape.forEach((row, r) => row.forEach((on, c) => {
+        if (on) cells.push({ x: x + c, y: y + r, part: shape.length < 4 ? 0 : row.every(v => v) ? c : 4 + r });
+    }));
+    return cells;
 }
 
 // ─── PLAYING ─────────────────────────────────────────────────────────────────
@@ -214,31 +194,34 @@ const setSoftDrop = (ms, atOnce = false) => { game.act(SOFT + ms * 2 + (atOnce ?
 // What the page shows and plays when something happens in the game
 const gameEvents = {
     piece() { touchDrop = null; },      // a held drag never slams the next piece down
-    next() { pieceEnterAnim = 180; renderNext(); },
+    next() { startEffect('enter', 180); renderNext(); },
     hold() { renderHold(); },
-    move() { playSound('./sounds/move.mp3'); },
+    move() { playSound('move.mp3'); },
     fall(from, dist) {
-        const { piece } = game, cells = [];
-        for (let r = 0; r < piece.shape.length; r++)
-            for (let c = 0; c < piece.shape[r].length; c++)
-                if (piece.shape[r][c])
-                    for (let dy = 0; dy < dist; dy++)
-                        cells.push({ x: piece.x + c, y: from + r + dy });
-        hardDropTrail = { cells, color: COLORS[piece.idx], timer: 0, total: 60 };
+        const { piece } = game;
+        const cells = Array.from({ length: dist }, (_, dy) => cellsOf(piece.shape, piece.x, from + dy)).flat();
+        startEffect('trail', 60, { cells, color: blockColor(piece.idx) });
     },
     land(cells, isHard) {
+        const { piece, grid } = game;
+        if (piece.idx === 0) for (const { x, y, part } of cellsOf(piece.shape, piece.x, piece.y)) {
+            if (!grid[y]) continue;
+            if (!landedParts.has(grid[y])) landedParts.set(grid[y], []);
+            landedParts.get(grid[y])[x] = part;
+        }
         stackDirty = true;
-        lockFlash = { cells, timer: 0, total: 400 };
-        playSound(isHard ? './sounds/drop.wav' : './sounds/land.wav');
+        startEffect('lock', 400, { cells });
+        playSound(isHard ? 'drop.wav' : 'land.wav');
     },
     clear(num, tspin) {
-        if (num === 4 || tspin === 'tspin') triggerShake(num === 4 ? 8 : 5);
-        playSound(num === 4 ? './sounds/fourLines.wav' : './sounds/lines.wav');
+        if (num === 4 || tspin === 'tspin') startEffect('shake', 350, { size: num === 4 ? 8 : 5 });
+        playSound(num === 4 ? 'fourLines.wav' : 'lines.wav');
     },
     cleared() { stackDirty = true; },
     level() {
-        playSound('./sounds/levelUp.mp3');
-        levelUpFlash = { timer: 0, total: 600 };
+        playSound('levelUp.mp3');
+        startEffect('levelUp', 600);
+        redraw();       // some styles change colour with the level
         spawnMessage('LEVEL UP!');
     },
     message(text) { spawnMessage(text); },
@@ -246,149 +229,124 @@ const gameEvents = {
     over() { endGame(); },
 };
 
-// ─── FLOATING MESSAGES ───────────────────────────────────────────────────────
+// ─── MESSAGES OVER THE BOARD ─────────────────────────────────────────────────
+const MESSAGE_TIME = 1100;      // ms
+
 function spawnMessage(text) {
-    let py = game ? Math.max(game.piece.y * BLOCK + 20, BLOCK * 3) : ROWS * BLOCK * 0.35;
-    // Sit below any message still on screen
-    for (const m of messages) if (py < m.y + m.height && py > m.y - 24) py = m.y + m.height;
     // Wrap instead of shrinking, so the letters keep their size
-    ctx.font = '20px SegDigits, OSPixel, Arial';
+    ctx.font = '20px OSPixel, Arial';
     const lines = [''];
     for (const word of text.split(' ')) {
         const longer = (lines[lines.length - 1] + ' ' + word).trim();
         if (lines[lines.length - 1] && ctx.measureText(longer).width > COLS * BLOCK - 16) lines.push(word);
         else lines[lines.length - 1] = longer;
     }
-    messages.push({ lines, height: lines.length * 24 + 4, x: (COLS * BLOCK) / 2, y: py, alpha: 1, vy: -1.5, life: 70, scale: 1.4 });
-}
-
-// ─── SHAKE ───────────────────────────────────────────────────────────────────
-function triggerShake(intensity) {
-    shakeAmt = intensity;
-    shakeTimer = 350;
-    shakeX = (Math.random() - 0.5) * 2 * intensity;
-    shakeY = (Math.random() - 0.5) * 2 * intensity;
+    // Under the messages still on screen
+    let y = BLOCK * 4;
+    for (const m of messages) y = Math.max(y, m.y + m.lines.length * 26);
+    messages.push({ lines, y, time: 0 });
 }
 
 // ─── RENDER ──────────────────────────────────────────────────────────────────
-function shadeColor(hex, pct) {
-    // pct: positive = lighten, negative = darken
-    const n = parseInt(hex.replace('#', ''), 16);
-    let r = (n >> 16) & 0xff, g = (n >> 8) & 0xff, b = n & 0xff;
-    r = Math.min(255, Math.max(0, r + Math.round(255 * pct)));
-    g = Math.min(255, Math.max(0, g + Math.round(255 * pct)));
-    b = Math.min(255, Math.max(0, b + Math.round(255 * pct)));
-    return `rgb(${r},${g},${b})`;
+// The sprite sheet of the current style, see styles.js
+const TILE = 8, SHEET_H = 32;
+let sheet = null;
+
+const blockColor = idx => shades ? shades[2] : COLORS[idx];
+const landedParts = new WeakMap();      // settled I pieces: grid row -> part per column, see cellsOf
+
+// One block of the sheet, stretched along whole screen pixels. A sheet can hold more levels below each other.
+function paintTile(context, size, idx, part, level) {
+    const n = idx ? 7 + idx : part, left = n % 4 * TILE, top = level * SHEET_H + Math.floor(n / 4) * TILE;
+    let cuts = Array.from({ length: TILE + 1 }, (_, i) => Math.round(i * size / TILE));
+    if (style.thin) {       // hairline gap and even edges at any size
+        const u = Math.max(1, Math.round(DPR)), p = Math.max(u, Math.round(size / 10)), end = size - u - p;
+        cuts = [0, u, u + p, u + 2 * p, end, end, end, size - u, size];
+    }
+    context.imageSmoothingEnabled = false;
+    for (let y = 0; y < TILE; y++)
+        for (let x = 0; x < TILE; x++)
+            context.drawImage(sheet, left + x, top + y, 1, 1, cuts[x], cuts[y], cuts[x + 1] - cuts[x], cuts[y + 1] - cuts[y]);
 }
 
-// Each colour/size is painted once, then stamped
-const spriteCache = new Map();
+// Colours of the board itself
+let look;
+function applyStyle() {
+    const board = style.board || (shades && shades[0]);
+    look = shades
+        ? { board, grid: shades[3] + '12', flash: board, glow: board, text: shades[3], outline: shades[0] }
+        : { board: '#0a0a0a', grid: '#1c1c1c', flash: '#fff', glow: 'rgba(180,230,255,0.6)', text: '#fff', outline: '#000' };
+    $('style-btn').textContent = 'STYLE: ' + styleName;
+    const image = new Image();
+    image.onload = () => { if (image.src.endsWith(style.blocks)) { sheet = image; redraw(); } };
+    image.src = style.blocks;
+    redraw();
+}
 
-function drawBlockAt(context, px, py, S, color, alpha, outlineOnly) {
-    const key = color + S + outlineOnly;
+// Each block/size is painted once, then stamped
+const spriteCache = new Map();
+function redraw() {
+    spriteCache.clear();
+    stackDirty = true;
+    if (game) { renderHold(); renderNext(); }
+    render();
+}
+
+function drawBlockAt(context, px, py, S, idx, part = 0) {
+    if (!sheet) return;
+    const level = game ? game.level % (sheet.height / SHEET_H) : 0;
+    const key = `${idx},${part},${S},${level}`;
     let sprite = spriteCache.get(key);
     if (!sprite) {
         sprite = document.createElement('canvas');
         const size = sprite.width = sprite.height = Math.round(S * DPR);
-        paintBlock(sprite.getContext('2d'), 0, 0, size, color, 1, outlineOnly, Math.max(1, Math.round(DPR)));
+        paintTile(sprite.getContext('2d'), size, idx, part, level);
         spriteCache.set(key, sprite);
     }
-    context.globalAlpha = alpha;
     context.drawImage(sprite, px, py, S, S);
-    context.globalAlpha = 1;
 }
 
-function paintBlock(context, px, py, S, color, alpha, outlineOnly, u) { // u = line thickness in screen pixels
-    context.globalAlpha = alpha;
-
-    if (outlineOnly) {
-        context.strokeStyle = color;
-        context.lineWidth = u;
-        context.strokeRect(px + u / 2, py + u / 2, S - u, S - u);
-        context.globalAlpha = 1;
-        return;
-    }
-
-    // Everything is built from one block pixel, p, so edges, corners and shine all match
-    const p = Math.max(u, Math.round(S / 10));
-    const size = S - 2 * u, x = px + u, y = py + u;
-    const light = shadeColor(color, 0.7), dark = shadeColor(color, -0.35);
-    const rect = (fill, rx, ry, w, h) => { context.fillStyle = fill; context.fillRect(x + rx, y + ry, w, h); };
-
-    context.fillStyle = 'rgba(0,0,0,0.7)';              // gap between blocks
-    context.fillRect(px, py, S, S);
-    rect(shadeColor(color, 0.05), 0, 0, size, size);
-    // The two corners where light meets dark keep the face colour
-    rect(light, 0, 0, size - p, p);                     // top edge
-    rect(light, 0, p, p, size - 2 * p);                 // left edge
-    rect(dark, p, size - p, size - p, p);               // bottom edge
-    rect(dark, size - p, p, p, size - 2 * p);           // right edge
-    rect(light, p, p, p, p);                            // shine
-
-    context.globalAlpha = 1;
+function drawBlock(context, x, y, idx, part) {
+    drawBlockAt(context, x * BLOCK, y * BLOCK, BLOCK, idx, part);
 }
 
-function drawBlock(context, x, y, color, alpha = 1, outlineOnly = false) {
-    drawBlockAt(context, x * BLOCK, y * BLOCK, BLOCK, color, alpha, outlineOnly);
-}
-
-function drawMiniPiece(context, shapeIdx, canvasW, canvasH, miniSize) {
-    context.clearRect(0, 0, canvasW, canvasH);
-    if (shapeIdx === null) return;
-    const shape = SHAPES[shapeIdx];
-    const color = COLORS[shapeIdx];
-    const mini = miniSize || MINI;
-    const offX = snapPx((canvasW - shape[0].length * mini) / 2);
-    const offY = snapPx((canvasH - shape.length * mini) / 2);
-    for (let r = 0; r < shape.length; r++)
-        for (let c = 0; c < shape[r].length; c++)
-            if (shape[r][c])
-                drawBlockAt(context, offX + c * mini, offY + r * mini, mini, color, 1, false);
+// A small piece centred in a w x h space, top px from the top
+function drawMiniPiece(context, idx, w, h, mini, top = 0) {
+    context.clearRect(0, top, w, h);
+    if (idx === null) return;
+    const shape = SHAPES[idx];
+    const left = snapPx((w - shape[0].length * mini) / 2);
+    top += snapPx((h - shape.length * mini) / 2);
+    for (const { x, y, part } of cellsOf(shape)) drawBlockAt(context, left + x * mini, top + y * mini, mini, idx, part);
 }
 
 function renderHold() {
-    drawMiniPiece(hctx, game.heldIdx, SIDE_W, SIDE_H);
-    if (mhctx) drawMiniPiece(mhctx, game.heldIdx, M_SIDE_W, M_SIDE_H, M_MINI);
+    drawMiniPiece(hctx, game.heldIdx, SIDE_W, SIDE_H, MINI);
+    drawMiniPiece(mhctx, game.heldIdx, M_SIDE_W, M_SIDE_H, M_MINI);
 }
 function renderNext() {
-    const w = SIDE_W;
-    const totalH = NEXT_QUEUE_SIZE * SIDE_H;
-    nctx.clearRect(0, 0, w, totalH);
-    const slotH = Math.floor(totalH / game.nextQueue.length);
-    game.nextQueue.forEach((idx, i) => {
-        const mini = i === 0 ? MINI : snapPx(MINI * 0.72);
-        const shape = SHAPES[idx];
-        const offX = snapPx((w - shape[0].length * mini) / 2);
-        const offY = i * slotH + snapPx((slotH - shape.length * mini) / 2);
-        for (let r = 0; r < shape.length; r++)
-            for (let c = 0; c < shape[r].length; c++)
-                if (shape[r][c])
-                    drawBlockAt(nctx, offX + c * mini, offY + r * mini, mini, COLORS[idx], 1, false);
-    });
-    if (mnctx) drawMiniPiece(mnctx, game.nextQueue[0], M_SIDE_W, M_SIDE_H, M_MINI);
+    const h = Math.floor(SIDE_H);
+    game.nextQueue.forEach((idx, i) => drawMiniPiece(nctx, idx, SIDE_W, h, i ? snapPx(MINI * 0.72) : MINI, i * h));
+    drawMiniPiece(mnctx, game.nextQueue[0], M_SIDE_W, M_SIDE_H, M_MINI);
 }
 
 function drawMessages() {
     if (!messages.length) return;
+    const px = Math.max(1, Math.round(2 * DPR));     // whole screen pixels, so the letters stay sharp
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0); // draw in screen pixels
     ctx.textAlign = 'left';
     ctx.lineJoin = 'miter';
-    ctx.shadowColor = '#00eeff';
-    ctx.fillStyle = '#fff';
-    ctx.strokeStyle = '#000';
+    ctx.font = px * 10 + 'px OSPixel, Arial';
+    ctx.lineWidth = px * 2;
+    ctx.strokeStyle = look.outline;
+    ctx.fillStyle = look.text;
     for (const m of messages) {
-        // Pops in one whole pixel size larger, then settles
-        const px = Math.max(1, Math.round(2 * DPR)) + (m.scale > 1.2 ? 1 : 0);
-        ctx.font = px * 10 + 'px SegDigits, OSPixel, Arial';
-        ctx.lineWidth = px * 2;
-        ctx.globalAlpha = m.alpha;
+        const rise = Math.max(0, 3 - Math.floor(m.time / 30)) * px;     // pops up into place
         m.lines.forEach((line, i) => {
-            const x = Math.round(m.x * DPR - ctx.measureText(line).width / 2);
-            const y = Math.round(m.y * DPR) + i * px * 12;
-            ctx.shadowBlur = 12 * DPR; // colored glow
+            const x = Math.round((COLS * BLOCK * DPR - ctx.measureText(line).width) / 2);
+            const y = Math.round(m.y * DPR) + i * px * 13 + rise;
             ctx.strokeText(line, x, y);
-            ctx.shadowBlur = 0;
             ctx.fillText(line, x, y);
         });
     }
@@ -396,97 +354,77 @@ function drawMessages() {
 }
 
 // Background, grid lines and settled blocks only change when a piece locks
-const stackCanvas = document.createElement('canvas');
 function paintStack() {
     stackDirty = false;
-    const c = setupCanvas(stackCanvas, COLS * BLOCK, ROWS * BLOCK);
-    c.fillStyle = '#0a0a0a';
+    const c = stack;
+    sizeCanvas(c, COLS * BLOCK, ROWS * BLOCK);
+    c.fillStyle = look.board;
     c.fillRect(0, 0, COLS * BLOCK, ROWS * BLOCK);
-    c.strokeStyle = '#1c1c1c';
+    c.strokeStyle = look.grid;
     c.lineWidth = 0.5;
     c.beginPath();
     for (let r = 0; r <= ROWS; r++) { c.moveTo(0, r * BLOCK); c.lineTo(COLS * BLOCK, r * BLOCK); }
     for (let x = 0; x <= COLS; x++) { c.moveTo(x * BLOCK, 0); c.lineTo(x * BLOCK, ROWS * BLOCK); }
-    c.stroke();
+    if (!style.dots) c.stroke();
     if (!game) return;
     for (let r = 0; r < ROWS; r++)
         for (let x = 0; x < COLS; x++)
-            if (game.grid[r][x]) drawBlock(c, x, r, COLORS[game.grid[r][x] - 1]);
+            if (game.grid[r][x]) drawBlock(c, x, r, game.grid[r][x] - 1, landedParts.get(game.grid[r])?.[x]);
+            else if (style.dots) drawBlock(c, x, r, 0, 14 + x % 2);      // the two empty cells of the sheet
+}
+
+function fill(color, alpha, x, y, w, h) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1;
+}
+function fillCells(cells, color, alpha, inset = 0) {
+    for (const { x, y } of cells) fill(color, alpha, x * BLOCK + inset, y * BLOCK + inset, BLOCK - 2 * inset, BLOCK - 2 * inset);
 }
 
 function render() {
-    ctx.clearRect(0, 0, boardCanvas.width, boardCanvas.height);
+    const { shake, trail, lock, levelUp, enter } = effects;
+    const done = effect => effect.time / effect.total;
+    const width = COLS * BLOCK, height = ROWS * BLOCK;
+    ctx.clearRect(0, 0, width, height);
 
     ctx.save();
-    if (shakeTimer > 0) ctx.translate(shakeX, shakeY);
+    if (shake) {
+        const jitter = () => (Math.random() - 0.5) * 2 * shake.size * (1 - done(shake));
+        ctx.translate(jitter(), jitter());
+    }
 
     if (stackDirty) paintStack();
-    ctx.drawImage(stackCanvas, 0, 0, COLS * BLOCK, ROWS * BLOCK);
+    ctx.drawImage(stack.canvas, 0, 0, width, height);
 
-    // Hard drop trail
-    if (hardDropTrail) {
-        const t = hardDropTrail.timer / hardDropTrail.total;
-        const alpha = t < 0.2 ? (t / 0.2) * 0.3 : (1 - t) * 0.3;
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = hardDropTrail.color;
-        for (const cell of hardDropTrail.cells) {
-            ctx.fillRect(cell.x * BLOCK + 2, cell.y * BLOCK + 2, BLOCK - 4, BLOCK - 4);
-        }
-        ctx.globalAlpha = 1;
+    if (trail) {
+        const t = done(trail);
+        fillCells(trail.cells, trail.color, (t < 0.2 ? t / 0.2 : 1 - t) * 0.3, 2);
+    }
+    if (lock) {         // blinks three times
+        const t = done(lock);
+        fillCells(lock.cells, look.flash, Math.max(0, Math.sin(t * Math.PI * 3)) * (1 - t) * 0.85);
+    }
+    if (levelUp) {      // the whole board pulses twice
+        const t = done(levelUp);
+        const alpha = Math.max(0, 1 - t / 0.2, (1 - Math.abs(t - 0.35) / 0.15) * 0.5) * 0.45;
+        fill(look.flash, alpha, 0, 0, width, height);
     }
 
-    // Lock flash: cells blink white 3 times
-    if (lockFlash) {
-        const t = lockFlash.timer / lockFlash.total;
-        const alpha = Math.max(0, Math.sin(t * Math.PI * 3)) * (1 - t) * 0.85;
-        if (alpha > 0) {
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = '#ffffff';
-            for (const cell of lockFlash.cells) {
-                ctx.fillRect(cell.x * BLOCK, cell.y * BLOCK, BLOCK, BLOCK);
-            }
-            ctx.globalAlpha = 1;
-        }
-    }
-
-    // Level-up flash: whole board pulses twice
-    if (levelUpFlash) {
-        const t = levelUpFlash.timer / levelUpFlash.total;
-        const p1 = Math.max(0, 1 - t / 0.2);
-        const p2 = Math.max(0, 1 - Math.abs(t - 0.35) / 0.15);
-        const alpha = Math.max(p1, p2 * 0.5) * 0.45;
-        if (alpha > 0) {
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, COLS * BLOCK, ROWS * BLOCK);
-            ctx.globalAlpha = 1;
-        }
-    }
-
-    // Line clear animation: flash bright then collapse rows
+    // Cleared lines flash, then collapse
     const clearing = game && game.clearing;
     if (clearing) {
         const t = 1 - game.clearLeft / CLEAR_TIME;
         for (const r of clearing.rows) {
             if (t < 0.4) {
-                // Phase 1: bright white flash
-                const flashT = t / 0.4;
-                ctx.globalAlpha = 1 - flashT * 0.3;
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, r * BLOCK, COLS * BLOCK, BLOCK);
-                ctx.fillStyle = 'rgba(180,230,255,0.6)';
-                ctx.fillRect(0, r * BLOCK, COLS * BLOCK, BLOCK);
+                fill(look.flash, 1 - t / 0.4 * 0.3, 0, r * BLOCK, width, BLOCK);
+                fill(look.glow, 1 - t / 0.4 * 0.3, 0, r * BLOCK, width, BLOCK);
             } else {
-                // Phase 2: collapse inward (shrink height to 0)
-                const collapseT = (t - 0.4) / 0.6;
-                const h = BLOCK * (1 - collapseT);
-                const yOff = r * BLOCK + (BLOCK - h) / 2;
-                ctx.globalAlpha = 1 - collapseT * 0.8;
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, yOff, COLS * BLOCK, h);
+                const gone = (t - 0.4) / 0.6;
+                fill(look.flash, 1 - gone * 0.8, 0, (r + gone / 2) * BLOCK, width, BLOCK * (1 - gone));
             }
         }
-        ctx.globalAlpha = 1;
     }
 
     if (!gameRunning || clearing) {
@@ -500,55 +438,37 @@ function render() {
     const { piece } = game;
     const gy = game.ghostY();
     if (gy !== piece.y) {
-        const n = parseInt(COLORS[piece.idx].slice(1), 16);
+        const color = blockColor(piece.idx), n = parseInt(color.slice(1), 16);
         const luma = (0.21 * (n >> 16) + 0.72 * (n >> 8 & 255) + 0.07 * (n & 255)) / 255;
         const lineAlpha = luma < 0.1 ? 0.9 : 0.35 + 0.3 * (1 - luma);   // dark colours need more, blue most
         const line = Math.max(1, Math.round(DPR)) / DPR;
-        const filled = (r, c) => piece.shape[r] && piece.shape[r][c];
-        ctx.fillStyle = COLORS[piece.idx];
-        for (let r = 0; r < piece.shape.length; r++)
-            for (let c = 0; c < piece.shape[r].length; c++) {
-                if (!filled(r, c)) continue;
-                const x = (piece.x + c) * BLOCK, y = (gy + r) * BLOCK;
-                ctx.globalAlpha = luma < 0.1 ? 0.18 : 0.09;
-                ctx.fillRect(x, y, BLOCK, BLOCK);
-                ctx.globalAlpha = lineAlpha;
-                if (!filled(r - 1, c)) ctx.fillRect(x, y, BLOCK, line);
-                if (!filled(r + 1, c)) ctx.fillRect(x, y + BLOCK - line, BLOCK, line);
-                if (!filled(r, c - 1)) ctx.fillRect(x, y, line, BLOCK);
-                if (!filled(r, c + 1)) ctx.fillRect(x + BLOCK - line, y, line, BLOCK);
-            }
-        ctx.globalAlpha = 1;
+        const ghost = cellsOf(piece.shape, piece.x, gy);
+        const free = (x, y) => !ghost.some(cell => cell.x === x && cell.y === y);
+        fillCells(ghost, color, luma < 0.1 ? 0.18 : 0.09);
+        for (const { x, y } of ghost) {
+            const left = x * BLOCK, top = y * BLOCK;
+            if (free(x, y - 1)) fill(color, lineAlpha, left, top, BLOCK, line);
+            if (free(x, y + 1)) fill(color, lineAlpha, left, top + BLOCK - line, BLOCK, line);
+            if (free(x - 1, y)) fill(color, lineAlpha, left, top, line, BLOCK);
+            if (free(x + 1, y)) fill(color, lineAlpha, left + BLOCK - line, top, line, BLOCK);
+        }
     }
 
-    for (let r = 0; r < piece.shape.length; r++)
-        for (let c = 0; c < piece.shape[r].length; c++)
-            if (piece.shape[r][c]) drawBlock(ctx, piece.x + c, piece.y + r, COLORS[piece.idx]);
-
-    // Piece enter flash: quick bright pop, eases out
-    if (pieceEnterAnim > 0) {
-        const t = pieceEnterAnim / 180;
-        const flashAlpha = t * t * 0.75; // quadratic ease-out
-        ctx.globalAlpha = flashAlpha;
-        ctx.fillStyle = '#ffffff';
-        for (let r = 0; r < piece.shape.length; r++)
-            for (let c = 0; c < piece.shape[r].length; c++)
-                if (piece.shape[r][c])
-                    ctx.fillRect((piece.x + c) * BLOCK + 1, (piece.y + r) * BLOCK + 1, BLOCK - 2, BLOCK - 2);
-        ctx.globalAlpha = 1;
-    }
+    const cells = cellsOf(piece.shape, piece.x, piece.y);
+    for (const { x, y, part } of cells) drawBlock(ctx, x, y, piece.idx, part);
+    if (enter) fillCells(cells, look.flash, (1 - done(enter)) ** 2 * 0.75, 1);
 
     drawMessages();
     ctx.restore();
 }
 
 function updateUI() {
-    const best = highScores.length > 0 ? highScores[0].score : 0;
-    spinValue('score-val', game.score);
-    spinValue('level-val', game.level + 1);
-    spinValue('lines-val', game.linesCleared);
-    spinValue('best-val', best);
-    updateMobileUI();
+    for (const side of ['', 'm-']) {
+        spinValue(side + 'score', game.score);
+        spinValue(side + 'level', game.level + 1);
+        spinValue(side + 'lines', game.linesCleared);
+    }
+    spinValue('best', bestScore());
 }
 
 // Rolling numbers: every digit is a 0-9 column that CSS slides to the right line.
@@ -558,15 +478,9 @@ const rollers = {};
 function spinValue(id, newVal) {
     let roller = rollers[id];
     if (!roller) {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.classList.add('rolling');
+        const el = $(id);
         el.setAttribute('role', 'img');
-        const digits = Array.from({ length: PLACES }, () => {
-            const d = document.createElement('span');
-            d.className = 'digit';
-            return d;
-        });
+        const digits = Array.from({ length: PLACES }, () => make('span', 'digit'));
         el.replaceChildren(...digits);
         el.addEventListener('transitionend', e => { if (e.propertyName === 'width') snapText(); });
         roller = rollers[id] = { el, digits, value: null };
@@ -589,7 +503,7 @@ function gameLoop(ts) {
     lastTime = ts;
 
     // Fast drop: a finger dragging down, or a held key
-    const soft = touchDrop ?? (keyHeld['ArrowDown'] || keyHeld['s'] ? SOFT_MAX : 0);
+    const soft = touchDrop ?? (held.ArrowDown ? SOFT_MAX : 0);
     if (soft !== game.soft && !game.clearing) setSoftDrop(soft);
 
     // The rules count whole milliseconds
@@ -600,59 +514,25 @@ function gameLoop(ts) {
     if (!gameRunning) return;
 
     // DAS/ARR
-    if (!game.clearing) {
-        for (const key of ['ArrowLeft', 'ArrowRight', 'a', 'd']) {
-            if (keyHeld[key] && ts - keyPress[key] >= DAS && ts - keyRepeat[key] >= ARR) {
-                keyRepeat[key] = ts;
-                movePiece(key === 'ArrowLeft' || key === 'a' ? -1 : 1);
-            }
-        }
+    if (!game.clearing) for (const key of ['ArrowLeft', 'ArrowRight']) {
+        if (ts >= held[key]) { held[key] = ts + ARR; ACTIONS[key](); }
     }
 
-    // Shake timer: regenerate offset each frame for jitter feel
-    if (shakeTimer > 0) {
-        shakeTimer = Math.max(0, shakeTimer - dt);
-        const decay = shakeTimer / 350;
-        shakeX = (Math.random() - 0.5) * 2 * shakeAmt * decay;
-        shakeY = (Math.random() - 0.5) * 2 * shakeAmt * decay;
-    }
-    // Advance trail/flash timers
-    if (hardDropTrail) {
-        hardDropTrail.timer += dt;
-        if (hardDropTrail.timer >= hardDropTrail.total) hardDropTrail = null;
-    }
-    if (lockFlash) {
-        lockFlash.timer += dt;
-        if (lockFlash.timer >= lockFlash.total) lockFlash = null;
-    }
-    if (levelUpFlash) {
-        levelUpFlash.timer += dt;
-        if (levelUpFlash.timer >= levelUpFlash.total) levelUpFlash = null;
-    }
-    if (pieceEnterAnim > 0) pieceEnterAnim = Math.max(0, pieceEnterAnim - dt);
-
-    // Update messages: scale pops in then settles to 1
-    for (const m of messages) {
-        const f = dt / 16.67; // same speed on 60 Hz and 120 Hz screens
-        m.y += m.vy * f;
-        m.vy *= Math.pow(0.92, f); // decelerate
-        m.life -= f;
-        m.alpha = Math.min(1, Math.max(0, m.life / 40));
-        m.scale = Math.max(1, m.scale - 0.04 * f);
-    }
-    messages = messages.filter(m => m.life > 0);
+    for (const name in effects) if ((effects[name].time += dt) >= effects[name].total) delete effects[name];
+    for (const m of messages) m.time += dt;
+    messages = messages.filter(m => m.time < MESSAGE_TIME);
 
     // Live rank target: check if we just passed someone
     if (rankTarget && game.score > rankTarget.score) {
         spawnMessage(`YOU PASSED ${rankTarget.name}!`);
-        playSound('./sounds/levelUp.mp3', 0.5);
+        playSound('levelUp.mp3', 0.5);
         const nextIdx = rankTarget.rank - 2;
         rankTarget = nextIdx >= 0 ? { ...rankBoard[nextIdx], rank: nextIdx + 1 } : null;
     }
 
     // Skip drawing when nothing on the board has changed
     const { piece } = game;
-    const animating = game.clearing || hardDropTrail || lockFlash || levelUpFlash || pieceEnterAnim > 0 || shakeTimer > 0 || messages.length;
+    const animating = game.clearing || messages.length || Object.keys(effects).length;
     const frameKey = animating || stackDirty ? '' : `${piece.idx},${piece.x},${piece.y},${game.pieceRotation}`;
     if (!frameKey || frameKey !== lastFrameKey) render();
     lastFrameKey = frameKey;
@@ -660,19 +540,38 @@ function gameLoop(ts) {
 }
 
 // ─── INPUT ───────────────────────────────────────────────────────────────────
+const REPEATS = ['ArrowLeft', 'ArrowRight', 'ArrowDown'];
+const ALIASES = { a: 'ArrowLeft', d: 'ArrowRight', s: 'ArrowDown', w: 'ArrowUp', c: 'Shift', Control: 'z' };
+const ACTIONS = {       // for the keyboard and the on-screen buttons
+    ArrowLeft: () => movePiece(-1),
+    ArrowRight: () => movePiece(1),
+    ArrowDown: stepDown,
+    ArrowUp: () => rotatePiece(),
+    z: () => rotatePiece(true),
+    ' ': hardDrop,
+    Shift: holdPiece,
+};
+let held = {};          // time each held key repeats next
+function press(key) {
+    if (REPEATS.includes(key)) held[key] = performance.now() + DAS;
+    ACTIONS[key]();
+}
+
+function askReset(on) {
+    $('confirm-panel').hidden = !on;
+    $('pause-main-btns').hidden = on;
+}
+
 function togglePause() {
     if (!gameRunning) return;
     gamePaused = !gamePaused;
-    const po = document.getElementById('pause-overlay');
+    $('pause-overlay').hidden = !gamePaused;
     if (gamePaused) {
         releaseInput();
-        po.style.display = 'flex';
         cancelAnimationFrame(animFrame);
         bgMusic.pause();
     } else {
-        po.style.display = 'none';
-        document.getElementById('confirm-panel').style.display = 'none';
-        document.getElementById('pause-main-btns').style.display = '';
+        askReset(false);
         lastTime = null;
         bgMusic.play().catch(() => { });
         animFrame = requestAnimationFrame(gameLoop);
@@ -680,7 +579,7 @@ function togglePause() {
 }
 
 function releaseInput() {
-    for (const k in keyHeld) keyHeld[k] = false;
+    held = {};
     touchDrop = null;
     drag = null;
 }
@@ -688,124 +587,54 @@ window.addEventListener('blur', releaseInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !gamePaused) togglePause(); });
 
 // Letters work with Caps Lock on
-const keyName = e => e.key.length === 1 ? e.key.toLowerCase() : e.key;
+const keyName = e => { const key = e.key.length === 1 ? e.key.toLowerCase() : e.key; return ALIASES[key] || key; };
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { togglePause(); e.preventDefault(); return; }
-    if (!gameRunning || gamePaused) return;
     const key = keyName(e);
-    const now = performance.now();
-
-    if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'a', 'd', 's'].includes(key) && !keyHeld[key]) {
-        keyHeld[key] = true;
-        keyPress[key] = now;
-        keyRepeat[key] = now;
-        if (key === 'ArrowLeft' || key === 'a') { movePiece(-1); e.preventDefault(); }
-        if (key === 'ArrowRight' || key === 'd') { movePiece(1); e.preventDefault(); }
-        if (key === 'ArrowDown' || key === 's') { stepDown(); e.preventDefault(); }
-        return;
-    }
-
-    switch (key) {
-        case 'ArrowUp':
-        case 'w': if (!e.repeat) rotatePiece(false); e.preventDefault(); break;
-        case 'z':
-        case 'Control': if (!e.repeat) rotatePiece(true); e.preventDefault(); break;
-        case ' ': if (!e.repeat) hardDrop(); e.preventDefault(); break;
-        case 'Shift':
-        case 'ShiftLeft':
-        case 'ShiftRight':
-        case 'c':
-        if (!e.repeat) holdPiece(); e.preventDefault(); break;
-    }
+    if (!gameRunning || gamePaused || !(key in ACTIONS)) return;
+    e.preventDefault();
+    if (REPEATS.includes(key) ? !held[key] : !e.repeat) press(key);
 });
-
-document.addEventListener('keyup', e => {
-    const key = keyName(e);
-    if (key in keyHeld) keyHeld[key] = false;
-});
+document.addEventListener('keyup', e => { delete held[keyName(e)]; });
 
 // ─── HIGH SCORE MANAGEMENT ───────────────────────────────────────────────────
-function loadHighScores() {
-    const rawScores = localStorage.getItem('tetrisHighScores');
-    if (rawScores) {
-        try {
-            highScores = JSON.parse(rawScores);
-            // Old saves can hold scores as text
-            highScores = highScores
-                .map(s => ({ name: s.name, score: parseInt(s.score), date: s.date || null }))
-                .filter(s => !isNaN(s.score))
-                .sort((a, b) => b.score - a.score);
-            // In case MAX_HIGH_SCORES got smaller
-            if (highScores.length > MAX_HIGH_SCORES) {
-                highScores = highScores.slice(0, MAX_HIGH_SCORES);
-            }
-        } catch (e) {
-            console.error("Failed to parse high scores from localStorage", e);
-            highScores = [];
-        }
-    }
-    highScore = highScores.length > 0 ? highScores[0].score : 0;
-    localStorage.setItem('tetrisHigh', highScore);
-}
-
-function saveHighScores() {
-    localStorage.setItem('tetrisHighScores', JSON.stringify(highScores));
-}
-
 // The world's best when the score server answers, otherwise the ones on this device
 const shownScores = () => worldScores || highScores;
 
 function displayHighScores() {
-    document.getElementById('highscores-title').textContent = worldScores ? 'WORLD SCORES' : 'HIGH SCORES';
-    document.getElementById('manage-scores-link').textContent = worldScores ? 'my scores and code' : 'manage scores';
-    const highscoresList = document.getElementById('highscores-list');
-    highscoresList.innerHTML = '';
-    
-    if (shownScores().length === 0) {
-        const li = document.createElement('li');
-        li.style.cssText = 'text-align:center; padding: 20px;';
-        li.textContent = 'No high scores yet!';
-        highscoresList.appendChild(li);
-        return;
-    }
-
-    shownScores().forEach((entry, index) => {
-        const li = document.createElement('li');
-        li.className = 'highscore-item';
-        
-        const rank = document.createElement('span'); rank.className = 'hs-rank'; rank.textContent = (index + 1) + '.';
-        const ename = document.createElement('span'); ename.className = 'hs-name'; ename.textContent = entry.name;
-        const esc = document.createElement('span'); esc.className = 'hs-score'; esc.textContent = entry.score;
-        const edate = document.createElement('span'); edate.className = 'hs-date';
-        if (entry.date) {
-            const d = new Date(entry.date);
-            edate.textContent = timeAgo(entry.date);
-            const full = document.createElement('span');
-            full.className = 'hs-full';
-            full.textContent = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
-            edate.appendChild(full);
-        }
-        li.append(rank, ename, esc, edate);
-        highscoresList.appendChild(li);
+    $('highscores-title').textContent = worldScores ? 'WORLD SCORES' : 'HIGH SCORES';
+    $('manage-scores-link').textContent = worldScores ? 'my scores and code' : 'manage scores';
+    const rows = shownScores().map(({ name, score, date }, i) => {
+        const row = make('li', 'highscore-item'), when = make('span', 'hs-date small', date ? timeAgo(date) : '');
+        if (date) when.append(make('span', 'hs-full', new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' })));
+        row.append(make('span', 'hs-rank small', i + 1 + '.'), make('span', 'hs-name normal', name), make('span', 'hs-score normal gold-text', score), when);
+        return row;
     });
+    $('highscores-list').replaceChildren(...rows);
+    $('no-scores').hidden = rows.length > 0;
+}
+
+function setTitle(text) {
+    const h1 = document.querySelector('#overlay h1');
+    h1.classList.toggle('gameover', text !== 'TETRIS');
+    h1.replaceChildren(...[...text].map(letter => make('span', '', letter)));
+}
+
+// The box to save a score takes the place of the start button
+function showEntry(on) {
+    $('new-highscore-entry').hidden = !on;
+    $('start-btn').hidden = on;
+}
+function closeEntry() {
+    showEntry(false);
+    setTitle('TETRIS');
 }
 
 // ─── INIT / RESTART ──────────────────────────────────────────────────────────
-function initGame() {
-    const overlayH1 = document.getElementById('overlay').querySelector('h1');
-    overlayH1.classList.remove('gameover');
-    overlayH1.innerHTML = '';
-    ['T','E','T','R','I','S'].forEach(ch => {
-        const s = document.createElement('span');
-        s.textContent = ch;
-        overlayH1.appendChild(s);
-    });
-    document.getElementById('start-btn').textContent = 'START GAME';
-    document.getElementById('overlay').style.display = 'none';
-    document.getElementById('final-score').style.display = 'none';
-    document.getElementById('new-highscore-entry').style.display = 'none';
-    document.getElementById('highscores-display').style.display = 'none';
+function startGame() {
+    cancelAnimationFrame(animFrame);
+    $('overlay').hidden = $('pause-overlay').hidden = true;
     stackDirty = true; releaseInput();
     ticket = takeTicket();      // from the score server; without one the game only counts on this device
     game = new Game({ rows: ROWS, seed: ticket ? ticket.seed : Math.floor(Math.random() * 2 ** 32), on: gameEvents });
@@ -813,21 +642,17 @@ function initGame() {
     lastTime = null; partMs = 0;
     gameRunning = true;
     gamePaused = false;
-    shakeTimer = 0; shakeAmt = 0; shakeX = 0; shakeY = 0;
-    hardDropTrail = null;
-    lockFlash = null;
-    pieceEnterAnim = 0;
-    levelUpFlash = null;
+    effects = {};
     rankTarget = null;
     rankBoard = shownScores();
     if (rankBoard.length) rankTarget = { ...rankBoard[rankBoard.length - 1], rank: rankBoard.length };
     setScoreStatus('');
-    document.getElementById('pause-overlay').style.display = 'none';
     game.start();
     renderHold();
     updateUI();
     bgMusic.currentTime = 0;
     bgMusic.play().catch(() => { });
+    animFrame = requestAnimationFrame(gameLoop);
 }
 
 function endGame() {
@@ -835,130 +660,64 @@ function endGame() {
     const { score } = game;
     gameRunning = false;
     cancelAnimationFrame(animFrame);
-    animFrame = null;
     bgMusic.pause();
-    bgMusic.currentTime = 0;
 
-    const highscoresEntryDiv = document.getElementById('new-highscore-entry');
-    const playerNameInput = document.getElementById('player-name-input');
-    
-    const previousBest = highScores.length > 0 ? highScores[0].score : 0;
+    const best = bestScore(), name = $('player-name-input');
+    const worthy = score > 0 && (highScores.length < MAX_HIGH_SCORES || score > highScores[highScores.length - 1].score);
+    showEntry(worthy);
+    $('code-entry').hidden = true;
+    $('highscore-entry-label').textContent = score > best ? 'NEW HIGH SCORE!' : 'LEADERBOARD WORTHY!';
+    name.value = localStorage.getItem('tetrisPlayerName') || '';
 
-    document.getElementById('code-entry').style.display = 'none';
-    let isNewHighScoreForTable = false;
-    if (score > 0 && (highScores.length < MAX_HIGH_SCORES || score > highScores[highScores.length - 1].score)) {
-        isNewHighScoreForTable = true;
-        const isTopScore = highScores.length === 0 || score > highScores[0].score;
-        document.getElementById('highscore-entry-label').textContent = isTopScore ? 'NEW HIGH SCORE!' : 'LEADERBOARD WORTHY!';
-        highscoresEntryDiv.style.display = 'flex';
-        playerNameInput.value = localStorage.getItem('tetrisPlayerName') || '';
-        document.getElementById('start-btn').style.display = 'none';
-    } else {
-        highscoresEntryDiv.style.display = 'none';
-    }
-
-    const finalScoreElement = document.getElementById('final-score');
-    finalScoreElement.style.display = 'flex';
-
-    finalScoreElement.textContent = '';
-    const makeNum = v => { const s = document.createElement('span'); s.className = 'num'; s.textContent = v; return s; };
-    const makeText = (v, cls = '') => { const s = document.createElement('span'); s.className = 'txt ' + cls; s.textContent = v; return s; };
-    if (score > previousBest)
-        finalScoreElement.append(makeText('Score:'), makeNum(score), makeText('|'), makeText('New Best:', 'best'), makeNum(score));
-    else
-        finalScoreElement.append(makeText('Score:'), makeNum(score), makeText('|'), makeText('Best:'), makeNum(previousBest));
-
-    const overlayH1 = document.getElementById('overlay').querySelector('h1');
-    overlayH1.classList.add('gameover');
-    overlayH1.innerHTML = '';
-    'GAME OVER'.split('').forEach(ch => {
-        const s = document.createElement('span');
-        s.textContent = ch;
-        overlayH1.appendChild(s);
-    });
-    document.getElementById('start-btn').textContent = 'PLAY AGAIN';
-    document.getElementById('overlay').style.display = 'flex';
-
-    // Slide the game over screen in
-    if (typeof gsap !== 'undefined') {
-        const h1  = document.querySelector('#overlay h1');
-        const fs  = document.getElementById('final-score');
-        const btns = Array.from(document.querySelectorAll('#overlay button')).filter(b => b.style.display !== 'none');
-        gsap.fromTo(h1,  { scale: 1.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(2)' });
-        if (fs)           gsap.fromTo(fs,   { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3, delay: 0.25, ease: 'power2.out' });
-        if (btns.length)  gsap.fromTo(btns, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.3, delay: 0.4, stagger: 0.08, ease: 'power2.out', clearProps: 'transform' });
-    }
-
-    document.getElementById('highscores-display').style.display = 'block';
+    const parts = [['Score:', 'gold-text'], [score], ['|', 'gold-text'], score > best ? ['New Best:'] : ['Best:', 'gold-text'], [Math.max(score, best)]];
+    $('final-score').replaceChildren(...parts.map(([text, color = '']) => make('span', 'normal ' + color, text)));
+    $('final-score').hidden = false;
+    setTitle('GAME OVER');
+    $('start-btn').textContent = 'PLAY AGAIN';
+    $('overlay').hidden = false;
     displayHighScores();
 
-    if (!isNewHighScoreForTable) {
-        document.getElementById('start-btn').style.display = 'block';
-    } else if (!playerNameInput.value && !hasTouch) {
-        // Only a first-time player needs to type. Otherwise leave the box alone, so keys
-        // still being pressed from the game don't end up in the name.
-        playerNameInput.focus();
+    if (typeof gsap !== 'undefined') {
+        gsap.fromTo('#overlay h1', { scale: 1.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(2)' });
+        gsap.fromTo('#final-score', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3, delay: 0.25, ease: 'power2.out' });
+        gsap.fromTo('#overlay button', { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.3, delay: 0.4, stagger: 0.08, ease: 'power2.out', clearProps: 'transform' });
     }
+
+    // Only a first-time player needs to type. Otherwise leave the box alone, so keys
+    // still being pressed from the game don't end up in the name.
+    if (worthy && !name.value && !hasTouch) name.focus();
 }
 
-document.getElementById('resume-btn').addEventListener('click', () => {
-    togglePause();
+$('resume-btn').addEventListener('click', togglePause);
+$('new-game-btn').addEventListener('click', () => askReset(true));
+$('confirm-no').addEventListener('click', () => askReset(false));
+$('confirm-yes').addEventListener('click', () => { askReset(false); startGame(); });
+
+$('mute-btn').addEventListener('click', () => {
+    bgMusic.muted = isMuted = !isMuted;
+    $('mute-icon-on').toggleAttribute('hidden', isMuted);
+    $('mute-icon-off').toggleAttribute('hidden', !isMuted);
+    $('mute-label').textContent = isMuted ? 'SOUND OFF' : 'SOUND ON';
 });
 
-document.getElementById('new-game-btn').addEventListener('click', () => {
-    document.getElementById('confirm-panel').style.display = 'block';
-    document.getElementById('pause-main-btns').style.display = 'none';
+$('style-btn').addEventListener('click', () => {
+    const names = Object.keys(STYLES);
+    setStyle(names[(names.indexOf(styleName) + 1) % names.length]);
+    applyStyle();
 });
 
-document.getElementById('confirm-yes').addEventListener('click', () => {
-    document.getElementById('confirm-panel').style.display = 'none';
-    document.getElementById('pause-main-btns').style.display = '';
-    document.getElementById('pause-overlay').style.display = 'none';
-    gamePaused = false;
-    cancelAnimationFrame(animFrame);
-    initGame();
-    animFrame = requestAnimationFrame(gameLoop);
-});
+$('skip-save-btn').addEventListener('click', closeEntry);
 
-document.getElementById('confirm-no').addEventListener('click', () => {
-    document.getElementById('confirm-panel').style.display = 'none';
-    document.getElementById('pause-main-btns').style.display = '';
-});
-
-document.getElementById('mute-btn').addEventListener('click', () => {
-    isMuted = !isMuted;
-    bgMusic.muted = isMuted;
-    document.getElementById('mute-icon-on').style.display = isMuted ? 'none' : 'inline-block';
-    document.getElementById('mute-icon-off').style.display = isMuted ? 'inline-block' : 'none';
-    document.getElementById('mute-label').textContent = isMuted ? 'SOUND OFF' : 'SOUND ON';
-    document.getElementById('mute-btn').classList.toggle('muted', isMuted);
-});
-
-document.getElementById('skip-save-btn').addEventListener('click', () => {
-    document.getElementById('new-highscore-entry').style.display = 'none';
-    document.getElementById('start-btn').style.display = 'block';
-    const overlayH1 = document.getElementById('overlay').querySelector('h1');
-    overlayH1.classList.remove('gameover');
-    overlayH1.innerHTML = '';
-    ['T','E','T','R','I','S'].forEach(ch => {
-        const s = document.createElement('span');
-        s.textContent = ch;
-        overlayH1.appendChild(s);
-    });
-});
-
-document.getElementById('start-btn').addEventListener('click', async () => {
+$('start-btn').addEventListener('click', async () => {
     if (!nextTicket && ticketRequest) {
         const waitingFor = game;
         await Promise.race([ticketRequest, new Promise(done => setTimeout(done, 1000))]);
         if (gameRunning || game !== waitingFor) return;     // clicked twice
     }
-    cancelAnimationFrame(animFrame);
-    initGame();
-    animFrame = requestAnimationFrame(gameLoop);
+    startGame();
 });
 
-const setScoreStatus = text => { document.getElementById('score-status').textContent = text; };
+const setScoreStatus = text => { $('score-status').textContent = text; };
 
 // Send the finished game to the score server. Returns the name to save it under,
 // or null when the player has to pick another one.
@@ -976,7 +735,7 @@ async function addToWorldScores(name) {
     } catch (e) {
         if (e.refused === 'taken') {
             say('NAME TAKEN. YOURS? USE YOUR CODE');
-            if (game === played) document.getElementById('code-entry').style.display = 'flex';
+            if (game === played) $('code-entry').hidden = false;
             return null;
         }
         if (e.refused === 'name') { say('USE LETTERS AND NUMBERS'); return null; }
@@ -989,8 +748,8 @@ async function addToWorldScores(name) {
 }
 
 // The name is theirs, but from another device: their code gets it back
-document.getElementById('use-code-btn').addEventListener('click', async () => {
-    const box = document.getElementById('code-input'), played = game;
+$('use-code-btn').addEventListener('click', async () => {
+    const box = $('code-input'), played = game;
     if (submitting || !box.value.trim()) { box.focus(); return; }
     submitting = true;
     setScoreStatus('CHECKING...');
@@ -999,15 +758,15 @@ document.getElementById('use-code-btn').addEventListener('click', async () => {
     submitting = false;
     if (game !== played) return;
     if (problem) { setScoreStatus(problem); box.focus(); return; }
-    document.getElementById('code-entry').style.display = 'none';
-    document.getElementById('submit-name-btn').click();
+    $('code-entry').hidden = true;
+    $('submit-name-btn').click();
 });
 
 // Save the score under the typed name, one entry per player
 let submitting = false;
-document.getElementById('submit-name-btn').addEventListener('click', async () => {
+$('submit-name-btn').addEventListener('click', async () => {
     if (submitting) return;
-    const playerNameInput = document.getElementById('player-name-input');
+    const playerNameInput = $('player-name-input');
     const typed = playerNameInput.value.trim().replace(/\s+/g, ' ').substring(0, 10);
     const played = game, { score } = game;
     let playerName = typed;
@@ -1019,58 +778,30 @@ document.getElementById('submit-name-btn').addEventListener('click', async () =>
     }
     if (!playerName) playerName = 'Anonymous';
 
-    const normalizedName = playerName.toLowerCase();
-    const existingEntryIndex = highScores.findIndex(s => s.name.toLowerCase() === normalizedName);
-    // Same player, whatever the capitals: keep the spelling already on the board
-    if (existingEntryIndex !== -1) playerName = highScores[existingEntryIndex].name;
+    // Same player, whatever the capitals: keep the spelling already on the board, and the better score
+    const known = highScores.find(s => s.name.toLowerCase() === playerName.toLowerCase());
+    if (known) playerName = known.name;
     if (typed) localStorage.setItem('tetrisPlayerName', playerName);
-
-    if (existingEntryIndex !== -1) {
-        // Known player: keep the better score
-        if (score > highScores[existingEntryIndex].score) {
-            highScores[existingEntryIndex].score = score;
-            highScores[existingEntryIndex].date = Date.now();
-        } else {
-            spawnMessage("Personal best not beaten");
-        }
-    } else {
-        highScores.push({ name: playerName, score: score, date: Date.now() });
-    }
-
-    highScores.sort((a, b) => b.score - a.score);
-    if (highScores.length > MAX_HIGH_SCORES) {
-        highScores = highScores.slice(0, MAX_HIGH_SCORES);
-    }
-
-    saveHighScores();
+    if (!known) highScores.push({ name: playerName, score, date: Date.now() });
+    else if (score > known.score) Object.assign(known, { score, date: Date.now() });
+    saveScores(highScores);
+    highScores = loadScores();      // sorted, and only the best ones
     displayHighScores();
     if (game !== played) return;        // already playing the next one
 
-    document.getElementById('new-highscore-entry').style.display = 'none';
-    document.getElementById('start-btn').style.display = 'block';
-    const overlayH1 = document.getElementById('overlay').querySelector('h1');
-    overlayH1.classList.remove('gameover');
-    overlayH1.innerHTML = '';
-    ['T','E','T','R','I','S'].forEach(ch => {
-        const s = document.createElement('span');
-        s.textContent = ch;
-        overlayH1.appendChild(s);
-    });
+    closeEntry();
     updateUI();
 });
 
 document.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.repeat || e.target.closest('button, a')) return;
-    if (document.getElementById('new-highscore-entry').style.display === 'flex')
-        document.getElementById(e.target.id === 'code-input' ? 'use-code-btn' : 'submit-name-btn').click();
+    if (!$('new-highscore-entry').hidden)
+        $(e.target.id === 'code-input' ? 'use-code-btn' : 'submit-name-btn').click();
 });
 
-loadHighScores();
 displayHighScores();
-document.getElementById('highscores-display').style.display = 'block';
-spinValue('best-val', highScore);
-render();
-document.fonts.load('20px SegDigits', '0');     // only used on the board, where fonts don't load by themselves
+spinValue('best', bestScore());
+applyStyle();
 loadWorldScores();
 prepareTicket();
 sendWaiting();
@@ -1090,38 +821,37 @@ window.addEventListener('online', () => { prepareTicket(); sendWaiting(); });
 
 // ─── ON-SCREEN BUTTONS ───────────────────────────────────────────────────────
 // Held buttons set the same state as held keys, so the game loop does the repeating
-function setupBtn(id, action, key) {
-    const btn = document.getElementById(id);
-    if (!btn) return;
+function setupBtn(id, key) {
+    const btn = $(id);
     btn.addEventListener('pointerdown', e => {
         e.preventDefault();
         btn.classList.add('pressed');
-        if (!gameRunning || gamePaused) return;
-        action();
-        if (key) { keyHeld[key] = true; keyPress[key] = keyRepeat[key] = performance.now(); }
+        if (gameRunning && !gamePaused) press(key);
     });
-    const up = () => { btn.classList.remove('pressed'); if (key) keyHeld[key] = false; };
+    const up = () => { btn.classList.remove('pressed'); delete held[key]; };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, up);
     btn.addEventListener('contextmenu', e => e.preventDefault());
 }
-setupBtn('tb-left', () => movePiece(-1), 'ArrowLeft');
-setupBtn('tb-right', () => movePiece(1), 'ArrowRight');
-setupBtn('tb-down', () => stepDown(), 'ArrowDown');
-setupBtn('tb-rotate', () => rotatePiece(false));
-setupBtn('tb-hard', () => hardDrop());
-setupBtn('tb-hold', () => holdPiece());
-setupBtn('m-hold', () => holdPiece());
-document.getElementById('m-pause').addEventListener('click', togglePause);
+setupBtn('tb-left', 'ArrowLeft');
+setupBtn('tb-right', 'ArrowRight');
+setupBtn('tb-down', 'ArrowDown');
+setupBtn('tb-rotate', 'ArrowUp');
+setupBtn('tb-hard', ' ');
+setupBtn('tb-hold', 'Shift');
+setupBtn('m-hold', 'Shift');
+$('m-pause').addEventListener('click', togglePause);
 
 // ─── TOUCH GESTURES ──────────────────────────────────────────────────────────
 // First finger:  drag sideways to move, drag down to drop faster (stays on until
 //                you lift), flick down to hard drop, flick up to hold, tap to rotate.
 // While it is dropping: nudge the same finger up, or tap a second finger, to rotate.
-const TAP_SLOP = 10;            // px a tap may wander
-const DROP_START = 22;          // px down before the fast drop starts
+const TAP_SLOP = 14;            // px a tap may wander
+const DROP_START = 36;          // px down before the fast drop starts
+const DROP_AFTER_MOVE = 52;     // the same while moving sideways, where a thumb drifts down by itself
+const DROP_PULL = 200;          // px further down for the fastest drop
 const NUDGE = 13;               // px up that counts as a rotate nudge
-const FLICK_MS = 260;
-const FLICK_SPEED = 0.55;       // px per ms
+// Distance in px, px per ms, longest time in ms. A hard drop can't be taken back, so it needs a clear flick. Hold is easier.
+const FLICK_DOWN = { far: 60, fast: 0.85, ms: 260 }, FLICK_UP = { far: 30, fast: 0.2, ms: 400 };
 
 const SLIP_MS = 80;             // sideways slips this soon before a pull down are undone
 
@@ -1129,11 +859,11 @@ let drag = null;
 
 // A thumb rarely pulls straight down. When a drop starts, find where the finger turned
 // downwards and undo any column change that came from a small slip around that point.
-function undoSlip(x, y, step) {
+function undoSlip(x, y, step, pulled) {
     const path = drag.path;
     if (!path.length) return;
     let turn = path.length - 1;
-    while (turn > 0 && y - path[turn].y < DROP_START - 6) turn--;
+    while (turn > 0 && y - path[turn].y < pulled - 6) turn--;
     let before = turn;
     while (before > 0 && path[turn].t - path[before].t < SLIP_MS) before--;
     for (const p of [path[before], path[turn]]) {
@@ -1154,7 +884,7 @@ document.addEventListener('pointerdown', e => {
         path: [{ t: e.timeStamp, x: e.clientX, y: e.clientY, col: game.piece.x }],
         startX: e.clientX, startY: e.clientY, startT: e.timeStamp,
         x: e.clientX,           // sideways anchor
-        y: e.clientY,           // anchor for starting a drop
+        y: e.clientY, downX: e.clientX,     // where a pull down is measured from
         low: e.clientY,         // lowest point since the last nudge
         armed: true, dropping: false, moved: false, sideways: false, spent: false,
     };
@@ -1167,7 +897,7 @@ document.addEventListener('pointermove', e => {
     if (drag.piece !== game.piece) {
         if (drag.dropping) { drag.dropping = false; drag.spent = true; }
         drag.piece = game.piece;
-        drag.y = y;
+        drag.y = y; drag.downX = x;
         drag.path = [];
     }
     if (Math.hypot(x - drag.startX, y - drag.startY) > TAP_SLOP) drag.moved = true;
@@ -1183,13 +913,16 @@ document.addEventListener('pointermove', e => {
         while (moved < n && movePiece(dir)) moved++;
         // At a wall the anchor follows the finger, so turning back responds at once
         drag.x = moved < n ? x : drag.x + dir * n * step;
-        if (!drag.dropping) { drag.sideways = true; drag.y = Math.max(drag.y, y - DROP_START / 2); }
+        if (!drag.dropping) { drag.sideways = true; drag.y = y; drag.downX = x; }
     }
 
     if (!drag.dropping) {
-        if (y < drag.y) drag.y = y;
-        if (y - drag.y > DROP_START && !game.clearing) {
-            undoSlip(x, y, step);
+        if (y < drag.y) { drag.y = y; drag.downX = x; }
+        const pulled = drag.sideways ? DROP_AFTER_MOVE : DROP_START;
+        const steep = y - drag.y > Math.abs(x - drag.downX) * 1.5;
+        if (y - drag.y > pulled && steep && !game.clearing) {
+            undoSlip(x, y, step, pulled);
+            drag.y = y;
             drag.x = x;             // sideways distance so far doesn't count during the drop
             drag.dropping = drag.armed = true;
             drag.low = y;
@@ -1198,7 +931,7 @@ document.addEventListener('pointermove', e => {
     }
     if (drag.dropping) {
         // The further down you pull, the faster it goes
-        const pull = Math.min(1, Math.max(0, (y - drag.y - DROP_START) / 130));
+        const pull = Math.min(1, Math.max(0, (y - drag.y) / DROP_PULL));
         touchDrop = Math.round(SOFT_MAX + (SOFT_MIN - SOFT_MAX) * pull);
         if (drag.armed) {
             if (y > drag.low) drag.low = y;
@@ -1220,8 +953,9 @@ function endDrag(e) {
     const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
     if (!d.moved && time < 350) { rotatePiece(); return; }
     // Flicks act only on the piece they started on
-    if (d.spent || d.piece !== game.piece || d.sideways || time > FLICK_MS) return;
-    if (Math.abs(dy) < 36 || Math.abs(dy) < Math.abs(dx) * 1.4 || Math.abs(dy) / time < FLICK_SPEED) return;
+    if (d.spent || d.piece !== game.piece || d.sideways) return;
+    const flick = dy > 0 ? FLICK_DOWN : FLICK_UP;
+    if (time > flick.ms || Math.abs(dy) < flick.far || Math.abs(dy) < Math.abs(dx) * 1.4 || Math.abs(dy) / time < flick.fast) return;
     if (dy > 0) {
         returnToColumn(d.startCol);     // a slanted flick still drops where the piece was
         hardDrop();
@@ -1229,13 +963,6 @@ function endDrag(e) {
 }
 document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', endDrag);
-
-// The same numbers in the phone's bar
-function updateMobileUI() {
-    spinValue('m-score', game.score);
-    spinValue('m-level', game.level + 1);
-    spinValue('m-lines', game.linesCleared);
-}
 
 // Stop the page scrolling or zooming while playing
 document.body.addEventListener('touchmove', e => {

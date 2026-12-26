@@ -4,6 +4,19 @@ const SCORE_SERVER = /^(localhost|127\.|192\.168\.)/.test(location.hostname)
     ? location.origin       // for testing at home
     : 'https://tetris.umittadelen1277.workers.dev';
 
+// The scores kept on this device
+const MAX_HIGH_SCORES = 6;
+function loadScores() {
+    try {
+        return JSON.parse(localStorage.getItem('tetrisHighScores') || '[]')
+            .map(s => ({ ...s, score: parseInt(s.score) }))     // old saves can hold scores as text
+            .filter(s => !isNaN(s.score))
+            .sort((a, b) => b.score - a.score)
+            .slice(0, MAX_HIGH_SCORES);
+    } catch { return []; }
+}
+const saveScores = list => localStorage.setItem('tetrisHighScores', JSON.stringify(list));
+
 const TICKET_FRESH = 6 * 3600 * 1000;   // ms, older ones are swapped before a game
 let worldScores = null;                 // null until the server has answered
 let nextTicket = null, ticketRequest = null;

@@ -1,3 +1,12 @@
+// Helpers for both pages
+const $ = id => document.getElementById(id);
+function make(tag, className, text = '') {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    return el;
+}
+
 // Keeps the pixel font sharp. A font pixel must cover a whole number of screen
 // pixels, and text must start exactly on one, whatever the display scaling is.
 (function () {
@@ -5,23 +14,20 @@
     const SIZES = { small: 1.7, normal: 2, large: 5, title: 8, titlePhone: 6 };
 
     function setSizes() {
-        const dpr = window.devicePixelRatio || 1;
-        const phone = window.innerWidth <= 600;
+        const dpr = window.devicePixelRatio || 1, phone = window.innerWidth <= 600;
+        const set = (name, px) => document.documentElement.style.setProperty(name, px + 'px');
         for (const name of ['small', 'normal', 'large', 'title'])
-            document.documentElement.style.setProperty('--px-' + name, Math.max(1, Math.round(SIZES[phone && name === 'title' ? 'titlePhone' : name] * dpr)) / dpr + 'px');
-        document.documentElement.style.setProperty('--dot', 1 / dpr + 'px');
+            set('--px-' + name, Math.max(1, Math.round(SIZES[phone && name === 'title' ? 'titlePhone' : name] * dpr)) / dpr);
+        set('--dot', 1 / dpr);
         // Smallest step that is whole in both CSS and device pixels (4px at 125%)
         let step = 1;
         while (step < 8 && Math.abs(step * dpr - Math.round(step * dpr)) > 0.001) step++;
-        document.documentElement.style.setProperty('--step', step + 'px');
-        document.documentElement.style.setProperty('--px', Math.max(1, Math.round(dpr)) / dpr + 'px');
+        set('--step', step);
     }
 
     // Centring often puts text on half pixels: nudge it back on
-    const BOXES = '#game-wrapper, .panel-box, button, input, #highscores-list, .final-score, .mobile-mini-box, table';
-    const TEXTS = '.panel-label, #overlay h1 span, .sub, .final-score > span, button, h1, h2, h3, .hs-rank, .hs-name, .hs-score, .hs-date, ' +
-        '#manage-scores-link, #highscore-entry-label, #score-status, #my-code h2, #code, .confirm-text, .keyboard-only, .help b, .help span, .controls-hint span, ' +
-        '.mobile-mini-label, .mobile-stat, #highscores-list > li, th, td, .line, #back, #status';
+    const BOXES = '#game-wrapper, .box, button, input, .mobile-mini-box, table';
+    const TEXTS = '.small, .normal:not(.rolling), .large, .line, .help > *, h1 > span, button, #highscores-list > li, td';
     const range = document.createRange();
 
     function snap(el, rect) {
@@ -54,10 +60,8 @@
                 // The box is snapped already, but its centred label can still be off
                 const text = [...el.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
                 if (text) {
-                    const span = document.createElement('span');
+                    const span = make('span', 'label', text.textContent.trim());
                     text.replaceWith(span);
-                    span.textContent = text.textContent.trim();
-                    span.className = 'label';
                 }
                 target = el.querySelector('.label');
                 if (!target) continue;
@@ -85,6 +89,6 @@
         document.fonts.ready.then(window.snapText);
         // Screens opening, closing or finishing an animation
         for (const el of document.querySelectorAll('#overlay, #pause-overlay, #scores-body'))
-            new MutationObserver(window.snapText).observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+            new MutationObserver(window.snapText).observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] });
     });
 })();

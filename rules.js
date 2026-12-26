@@ -4,7 +4,7 @@
 // A replay has to come out the same on every device, so use whole numbers and don't use the
 // clock or Math.random. Raise RULES after any change that makes games play out differently.
 globalThis.TetrisRules = (() => {
-    const RULES = 1;
+    const RULES = 2;
     const COLS = 10;
 
     // Pieces use SRS-standard bounding boxes so rotation centres are stable:
@@ -65,9 +65,10 @@ globalThis.TetrisRules = (() => {
     };
     const NEXT_QUEUE_SIZE = 3;
 
-    // Milliseconds per row for each level: (0.8 - (level-1)*0.007)^(level-1) seconds,
-    // rounded up to whole 60 Hz frames
-    const SPEEDS = [1000, 800, 633, 483, 367, 267, 200, 150, 100, 67, 50, 33];
+    // Fall speed for each level as on the original Game Boy, in frames per row,
+    // turned into milliseconds at 60 frames a second
+    const SPEEDS = [53, 49, 45, 41, 37, 33, 28, 22, 17, 11, 10, 9, 8, 7, 6, 6, 5, 5, 4, 4, 3]
+        .map(frames => Math.round(frames * 1000 / 60));
     const LOCK_DELAY = 500;
     const MAX_LOCK_RESETS = 15;
     const CLEAR_TIME = 300;         // line clear animation, the game waits for it
