@@ -379,6 +379,8 @@ body.bar-side .mobile-stat { display: flex; flex-direction: column; align-items:
 /* ─── STYLES FROM styles.js ──────────────────────────────── */
 /* Four shades: a dark page with light panels, and light menus with dark text */
 .shaded {
+    --page: var(--bg);
+    background: var(--page);
     --bg: var(--shade3);
     --light: var(--shade0);
     --mid: var(--shade1);
@@ -390,7 +392,7 @@ body.bar-side .mobile-stat { display: flex; flex-direction: column; align-items:
     --border: var(--line);
     --border-lit: var(--line);
     --board-shade: var(--line);
-    --board-line: var(--light);
+    --board-line: var(--rim, var(--light));
     --text-dim: var(--bg);
     --text-mid: var(--bg);
     --text-bright: var(--bg);
@@ -403,7 +405,7 @@ body.bar-side .mobile-stat { display: flex; flex-direction: column; align-items:
     --raised: 4px 4px 0 var(--mid);
     --raised-more: 5px 5px 0 var(--mid);
     --pressed: 1px 1px 0 var(--mid);
-    --box-shadow: 0 0 0 2px var(--light);   /* a light line around the dark border */
+    --box-shadow: 0 0 0 2px var(--board-line);   /* another line around the border */
     --key-shadow: var(--box-shadow);
     --key-down: var(--bg);
     --key-down-text: var(--light);
@@ -415,9 +417,11 @@ body.bar-side .mobile-stat { display: flex; flex-direction: column; align-items:
 .shaded .highscore-item { --rank: var(--bg); --rank-bg: var(--panel-bg); }
 
 /* With black first: black boxes, bright lines and bright text, on any page background */
-.black { --line: var(--mid); --page-text: var(--bg); --bar: var(--light); background: var(--page); }
-:where(.black) body { background: none; }
-.black body.bar-side #mobile-top-bar, .black :is(.mobile-mini-box, .mobile-stats, .controls-hint) { background: var(--bar); box-shadow: 0 0 0 4px var(--bar); }
+.black { --page: #000; --line: var(--mid); --page-text: var(--bg); }
+:where(.shaded) body { background: none; }
+/* Black behind text that stands on a page picture */
+.pattern { --bar: #000; }
+.pattern body.bar-side #mobile-top-bar, .pattern :is(.mobile-mini-box, .mobile-stats, .controls-hint) { background: var(--bar); box-shadow: 0 0 0 4px var(--bar); }
 .black #overlay h1 span {
     background: linear-gradient(var(--title0, var(--shade2)) 30%, var(--title1, var(--shade2)) 30% 50%, var(--title2, var(--shade2)) 50% 70%, var(--title3, var(--shade2)) 70%);
     background-clip: text;

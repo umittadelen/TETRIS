@@ -4,7 +4,6 @@ const hasTouch = matchMedia('(pointer: coarse)').matches ||
     (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 600);
 document.body.classList.toggle('has-touch', hasTouch);
 const bgMusic = $('bg-music');
-bgMusic.volume = 0.4;
 let isMuted = false;
 
 // Effects are decoded once and played through Web Audio: <audio> lags on phones.
